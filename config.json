@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "GLM-5.3",
+      "name": "GLM-5.3",
+      "provider": "BigModel Coding Plan",
+      "total_tokens": 100000000,
+      "remaining_tokens": 0
+    },
+    {
+      "id": "GLM-5-Turbo",
+      "name": "GLM-5-Turbo",
+      "provider": "BigModel Coding Plan",
+      "total_tokens": 2000000,
+      "remaining_tokens": 0
+    }
+  ],
+  "glm53_open_source": {
+    "release_date": "2026-08-14",
+    "expected_open_source_date": "2026-08-28",
+    "safety_evaluation_status": "进行中 - 安全评估与加固"
+  },
+  "zcode_plan_api_base": "https://zcode.z.ai/api/v1/zcode-plan"
+}
