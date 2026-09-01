@@ -31,6 +31,7 @@ namespace CodexQuotaTray.Tests
                     "icon-preview.png");
 
                 TestAppServerPayload();
+                TestFiveHourAndOneWeekDistinction();
                 TestLiveAppServer();
                 TestRealtimeRecoveryWinsOverFallback();
                 TestIconHandles();
@@ -99,6 +100,34 @@ namespace CodexQuotaTray.Tests
             Console.WriteLine("APP_SERVER_PARSER=ok");
         }
 
+        private static void TestFiveHourAndOneWeekDistinction()
+        {
+            QuotaSnapshot snapshot = new QuotaSnapshot();
+            snapshot.Primary = new QuotaWindowInfo
+            {
+                UsedPercent = 38,
+                WindowMinutes = 10080
+            };
+            snapshot.Secondary = new QuotaWindowInfo
+            {
+                UsedPercent = 44,
+                WindowMinutes = 300
+            };
+
+            if (snapshot.FiveHourWindow != snapshot.Secondary ||
+                snapshot.FiveHourWindow.RemainingPercent != 56 ||
+                snapshot.OneWeekWindow != snapshot.Primary ||
+                snapshot.OneWeekWindow.RemainingPercent != 62 ||
+                QuotaFormatting.FormatWindow(300) != "5h" ||
+                QuotaFormatting.FormatWindow(10080) != "1w")
+            {
+                throw new InvalidOperationException(
+                    "5h and 1w quota windows were not distinguished correctly.");
+            }
+
+            Console.WriteLine("QUOTA_WINDOWS_5H_1W=ok");
+        }
+
         private static void TestIconHandles()
         {
             Process process = Process.GetCurrentProcess();
@@ -154,6 +183,14 @@ namespace CodexQuotaTray.Tests
                 (received.DisplayRemainingPercent.HasValue
                     ? received.DisplayRemainingPercent.Value.ToString()
                     : (received.IsUnlimited ? "unlimited" : "unknown")));
+            Console.WriteLine("LIVE_5H=" +
+                (received.FiveHourWindow == null
+                    ? "unknown"
+                    : received.FiveHourWindow.RemainingPercent.ToString()));
+            Console.WriteLine("LIVE_1W=" +
+                (received.OneWeekWindow == null
+                    ? "unknown"
+                    : received.OneWeekWindow.RemainingPercent.ToString()));
         }
 
         private static void TestRealtimeRecoveryWinsOverFallback()

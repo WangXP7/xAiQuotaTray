@@ -131,6 +131,16 @@ namespace CodexQuotaTray
         public string SourceName { get; set; }
         public bool IsFallback { get; set; }
 
+        public QuotaWindowInfo FiveHourWindow
+        {
+            get { return FindWindow(300); }
+        }
+
+        public QuotaWindowInfo OneWeekWindow
+        {
+            get { return FindWindow(10080); }
+        }
+
         public int? DisplayRemainingPercent
         {
             get
@@ -178,6 +188,21 @@ namespace CodexQuotaTray
         {
             DateTime reference = ObservedAtUtc == DateTime.MinValue ? FetchedAtUtc : ObservedAtUtc;
             return reference != DateTime.MinValue && DateTime.UtcNow - reference > age;
+        }
+
+        private QuotaWindowInfo FindWindow(long minutes)
+        {
+            if (Primary != null && Primary.WindowMinutes == minutes)
+            {
+                return Primary;
+            }
+
+            if (Secondary != null && Secondary.WindowMinutes == minutes)
+            {
+                return Secondary;
+            }
+
+            return null;
         }
 
         public string BuildSummary()
@@ -274,6 +299,16 @@ namespace CodexQuotaTray
             }
 
             long value = minutes.Value;
+            if (value == 300)
+            {
+                return "5h";
+            }
+
+            if (value == 10080)
+            {
+                return "1w";
+            }
+
             if (value % 1440 == 0)
             {
                 return (value / 1440).ToString(CultureInfo.InvariantCulture) + " 天";

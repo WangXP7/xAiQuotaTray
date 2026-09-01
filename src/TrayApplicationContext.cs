@@ -192,6 +192,10 @@ namespace CodexQuotaTray
             {
                 value = "无限额度";
             }
+            else if (!String.IsNullOrEmpty(BuildWindowQuotaText(_lastSnapshot)))
+            {
+                value = BuildWindowQuotaText(_lastSnapshot);
+            }
             else if (_lastSnapshot.DisplayRemainingPercent.HasValue)
             {
                 value = "剩余 " + _lastSnapshot.DisplayRemainingPercent.Value.ToString() + "%";
@@ -228,6 +232,10 @@ namespace CodexQuotaTray
             {
                 text.Append("无限额度");
             }
+            else if (!String.IsNullOrEmpty(BuildWindowQuotaText(snapshot)))
+            {
+                text.Append(BuildWindowQuotaText(snapshot));
+            }
             else if (snapshot.DisplayRemainingPercent.HasValue)
             {
                 text.Append("剩余 ");
@@ -237,24 +245,6 @@ namespace CodexQuotaTray
             else
             {
                 text.Append("额度未知");
-            }
-
-            if (snapshot.Primary != null)
-            {
-                text.Append(" · ");
-                text.Append(QuotaFormatting.FormatWindow(snapshot.Primary.WindowMinutes).Replace(" ", ""));
-                text.Append(" ");
-                text.Append(snapshot.Primary.RemainingPercent.ToString());
-                text.Append("%");
-            }
-
-            if (snapshot.Secondary != null)
-            {
-                text.Append(" / ");
-                text.Append(QuotaFormatting.FormatWindow(snapshot.Secondary.WindowMinutes).Replace(" ", ""));
-                text.Append(" ");
-                text.Append(snapshot.Secondary.RemainingPercent.ToString());
-                text.Append("%");
             }
 
             if (snapshot.IsOlderThan(TimeSpan.FromMinutes(10)))
@@ -339,9 +329,33 @@ namespace CodexQuotaTray
             _lastAlertKey = alertKey;
             _lastLowQuotaAlertAtUtc = now;
             _notifyIcon.BalloonTipTitle = "Codex 额度提醒";
-            _notifyIcon.BalloonTipText = "剩余额度 " + remaining.Value.ToString() + "%";
+            string windowText = BuildWindowQuotaText(snapshot);
+            _notifyIcon.BalloonTipText = String.IsNullOrEmpty(windowText)
+                ? "剩余额度 " + remaining.Value.ToString() + "%"
+                : windowText;
             _notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
             _notifyIcon.ShowBalloonTip(5000);
+        }
+
+        private static string BuildWindowQuotaText(QuotaSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                return String.Empty;
+            }
+
+            List<string> values = new List<string>();
+            if (snapshot.FiveHourWindow != null)
+            {
+                values.Add("5h " + snapshot.FiveHourWindow.RemainingPercent.ToString() + "%");
+            }
+
+            if (snapshot.OneWeekWindow != null)
+            {
+                values.Add("1w " + snapshot.OneWeekWindow.RemainingPercent.ToString() + "%");
+            }
+
+            return String.Join(" · ", values.ToArray());
         }
 
         private void TogglePopup()
@@ -420,7 +434,7 @@ namespace CodexQuotaTray
             MessageBox.Show(
                 "优先通过 Codex App Server 读取账户的 rateLimits；连接不可用时，只读取本机 Codex 会话中的额度缓存。\r\n\r\n" +
                 "任务区域读取本机 Codex 会话中的任务生命周期和公开执行事件；进度与剩余时间为动态估算，不是 Codex 服务端承诺。\r\n\r\n" +
-                "本工具不会读取、复制或保存 auth.json 中的登录令牌。托盘数字是 100 - usedPercent，并取多个额度窗口中的较低值。",
+                "本工具不会读取、复制或保存 auth.json 中的登录令牌。卡片和托盘提示分别显示 5h 与 1w 额度；托盘小图标显示两者中的较低值。",
                 "Codex 额度 · 数据来源",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);

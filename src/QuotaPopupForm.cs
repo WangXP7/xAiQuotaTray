@@ -19,8 +19,10 @@ namespace CodexQuotaTray
 
         private readonly Label _title;
         private readonly Label _plan;
-        private readonly Label _percent;
-        private readonly Label _caption;
+        private readonly Label _fiveHourLabel;
+        private readonly Label _oneWeekLabel;
+        private readonly Label _fiveHourPercent;
+        private readonly Label _oneWeekPercent;
         private readonly Label _primaryTitle;
         private readonly Label _primaryValue;
         private readonly Label _secondaryTitle;
@@ -55,12 +57,14 @@ namespace CodexQuotaTray
             _title = MakeLabel("Codex 额度", 18, 14, 180, 24, 12f, FontStyle.Bold, Color.White);
             _plan = MakeLabel("", 228, 17, 120, 21, 9f, FontStyle.Regular, Color.FromArgb(148, 159, 173));
             _plan.TextAlign = ContentAlignment.MiddleRight;
-            _percent = MakeLabel("--", 17, 42, 128, 62, 35f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
-            _caption = MakeLabel("正在读取额度…", 146, 56, 202, 42, 10f, FontStyle.Regular, Color.FromArgb(194, 201, 211));
+            _fiveHourLabel = MakeLabel("5h 额度", 18, 43, 140, 18, 9f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
+            _oneWeekLabel = MakeLabel("1w 额度", 190, 43, 140, 18, 9f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
+            _fiveHourPercent = MakeLabel("--", 17, 58, 145, 46, 27f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
+            _oneWeekPercent = MakeLabel("--", 189, 58, 145, 46, 27f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
 
-            _primaryTitle = MakeLabel("主要窗口", 18, 120, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
+            _primaryTitle = MakeLabel("5h 额度", 18, 120, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
             _primaryValue = MakeLabel("—", 106, 120, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
-            _secondaryTitle = MakeLabel("其它窗口", 18, 151, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
+            _secondaryTitle = MakeLabel("1w 额度", 18, 151, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
             _secondaryValue = MakeLabel("—", 106, 151, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
             _extraTitle = MakeLabel("Credits", 18, 182, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
             _extraValue = MakeLabel("—", 106, 182, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
@@ -81,7 +85,8 @@ namespace CodexQuotaTray
 
             Controls.AddRange(new Control[]
             {
-                _title, _plan, _percent, _caption,
+                _title, _plan, _fiveHourLabel, _oneWeekLabel,
+                _fiveHourPercent, _oneWeekPercent,
                 _primaryTitle, _primaryValue,
                 _secondaryTitle, _secondaryValue, _extraTitle, _extraValue,
                 _footer, _tasksTitle, _tasksCount, _tasksPanel
@@ -134,30 +139,14 @@ namespace CodexQuotaTray
                 return;
             }
 
-            int? remaining = snapshot.DisplayRemainingPercent;
-            if (snapshot.IsUnlimited)
-            {
-                _percent.Text = "∞";
-                _caption.Text = "Credits 无上限";
-            }
-            else if (remaining.HasValue)
-            {
-                _percent.Text = remaining.Value.ToString() + "%";
-                _caption.Text = "可用额度\r\n取各窗口中的较低值";
-            }
-            else
-            {
-                _percent.Text = "--";
-                _caption.Text = "当前账户未返回百分比额度";
-            }
-
-            _percent.ForeColor = IconRenderer.GetColor(remaining, snapshot.IsUnlimited);
+            SetHeadlineWindow(_fiveHourPercent, snapshot.FiveHourWindow, snapshot.IsUnlimited);
+            SetHeadlineWindow(_oneWeekPercent, snapshot.OneWeekWindow, snapshot.IsUnlimited);
             _plan.Text = String.IsNullOrEmpty(snapshot.PlanType)
                 ? String.Empty
                 : QuotaFormatting.FormatPlan(snapshot.PlanType);
 
-            SetWindowRow(_primaryTitle, _primaryValue, snapshot.Primary, "主要窗口");
-            SetWindowRow(_secondaryTitle, _secondaryValue, snapshot.Secondary, "其它窗口");
+            SetWindowRow(_primaryTitle, _primaryValue, snapshot.FiveHourWindow, "5h 额度");
+            SetWindowRow(_secondaryTitle, _secondaryValue, snapshot.OneWeekWindow, "1w 额度");
 
             if (snapshot.AdditionalBuckets != null && snapshot.AdditionalBuckets.Count > 0)
             {
@@ -275,6 +264,7 @@ namespace CodexQuotaTray
             {
                 args.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
                 args.Graphics.DrawLine(separator, 18, 110, Width - 18, 110);
+                args.Graphics.DrawLine(separator, 181, 48, 181, 101);
                 args.Graphics.DrawLine(separator, 18, 213, Width - 18, 213);
                 args.Graphics.DrawLine(separator, 18, 249, Width - 18, 249);
             }
@@ -366,19 +356,39 @@ namespace CodexQuotaTray
 
         private static void SetWindowRow(Label title, Label value, QuotaWindowInfo window, string fallbackTitle)
         {
+            title.Text = fallbackTitle;
             if (window == null)
             {
-                title.Text = fallbackTitle;
                 value.Text = "—";
                 return;
             }
 
-            title.Text = QuotaFormatting.FormatWindow(window.WindowMinutes);
             value.Text = "剩余 " + window.RemainingPercent.ToString() + "%";
             if (window.ResetLocalTime.HasValue)
             {
                 value.Text += " · " + QuotaFormatting.FormatReset(window.ResetLocalTime);
             }
+        }
+
+        private static void SetHeadlineWindow(
+            Label value,
+            QuotaWindowInfo window,
+            bool unlimited)
+        {
+            if (unlimited)
+            {
+                value.Text = "∞";
+                value.ForeColor = IconRenderer.GetColor(null, true);
+                return;
+            }
+
+            int? remaining = window == null
+                ? (int?)null
+                : window.RemainingPercent;
+            value.Text = remaining.HasValue
+                ? remaining.Value.ToString() + "%"
+                : "--";
+            value.ForeColor = IconRenderer.GetColor(remaining, false);
         }
 
         private static string FormatAdditionalBuckets(QuotaSnapshot snapshot)
