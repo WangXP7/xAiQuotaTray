@@ -32,6 +32,7 @@ namespace CodexQuotaTray.Tests
 
                 TestAppServerPayload();
                 TestFiveHourAndOneWeekDistinction();
+                QuotaDisplayTests.Run(Path.GetDirectoryName(previewPath));
                 TestLiveAppServer();
                 TestRealtimeRecoveryWinsOverFallback();
                 TestIconHandles();
@@ -58,6 +59,8 @@ namespace CodexQuotaTray.Tests
                 }
 
                 RenderPopup(snapshot, previewPath);
+                RenderPopup(QuotaDisplayTests.Snapshot(100, 52, 54, DateTime.UtcNow),
+                    Path.Combine(Path.GetDirectoryName(previewPath), "three-quotas-preview.png"));
                 RenderIconPreview(iconPreviewPath);
                 Console.WriteLine("PREVIEW=" + previewPath);
                 Console.WriteLine("ICON_PREVIEW=" + iconPreviewPath);
@@ -191,6 +194,8 @@ namespace CodexQuotaTray.Tests
                 (received.OneWeekWindow == null
                     ? "unknown"
                     : received.OneWeekWindow.RemainingPercent.ToString()));
+            Console.WriteLine("LIVE_RESERVE=" + (received.ReserveBucket == null ? "unknown" :
+                received.ReserveBucket.DisplayRemainingPercent.ToString()));
         }
 
         private static void TestRealtimeRecoveryWinsOverFallback()

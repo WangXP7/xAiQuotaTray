@@ -22,11 +22,13 @@ namespace CodexQuotaTray
         private readonly QuotaMonitor _monitor;
         private readonly CodexTaskMonitor _taskMonitor;
         private readonly Timer _freshnessTimer;
+        private readonly Timer _rotationTimer;
+        private readonly QuotaDisplayState _display = new QuotaDisplayState();
+        private readonly QuotaAlertGate _alertGate = new QuotaAlertGate();
+        private QuotaDisplayValue _displayedQuota;
         private Icon _currentIcon;
         private QuotaSnapshot _lastSnapshot;
         private string _connectionStatus = "正在启动…";
-        private string _lastAlertKey;
-        private DateTime _lastLowQuotaAlertAtUtc = DateTime.MinValue;
         private bool _closing;
 
         public TrayApplicationContext(bool forcePopup)
@@ -132,6 +134,20 @@ namespace CodexQuotaTray
             _freshnessTimer.Tick += delegate { RefreshFreshnessPresentation(); };
             _freshnessTimer.Start();
 
+            _rotationTimer = new Timer();
+            _rotationTimer.Interval = 1000;
+            _rotationTimer.Tick += delegate
+            {
+                if (_closing || _lastSnapshot == null) return;
+                QuotaDisplayValue selected = _display.Select(DateTime.UtcNow);
+                if (_displayedQuota == null || selected.Label != _displayedQuota.Label)
+                {
+                    UpdateIcon(_lastSnapshot);
+                    _notifyIcon.Text = BuildTooltip(_lastSnapshot);
+                }
+            };
+            _rotationTimer.Start();
+
             if (forcePopup || UserSettings.PopupPinned)
             {
                 _popup.ShowNearTaskbar();
@@ -153,6 +169,7 @@ namespace CodexQuotaTray
                 {
                     UpdateIcon(_lastSnapshot);
                     _notifyIcon.Text = BuildTooltip(_lastSnapshot);
+                    _popup.UpdateSnapshot(_lastSnapshot, _display, RealtimeIsUnavailable());
                 }
             });
         }
@@ -170,7 +187,8 @@ namespace CodexQuotaTray
             }
 
             _lastSnapshot = snapshot;
-            _popup.UpdateSnapshot(snapshot);
+            _display.Update(snapshot);
+            _popup.UpdateSnapshot(snapshot, _display, RealtimeIsUnavailable());
 
             UpdateIcon(snapshot);
 
@@ -227,40 +245,10 @@ namespace CodexQuotaTray
 
         private string BuildTooltip(QuotaSnapshot snapshot)
         {
-            StringBuilder text = new StringBuilder("Codex ");
-            if (snapshot.IsUnlimited)
-            {
-                text.Append("无限额度");
-            }
-            else if (!String.IsNullOrEmpty(BuildWindowQuotaText(snapshot)))
-            {
-                text.Append(BuildWindowQuotaText(snapshot));
-            }
-            else if (snapshot.DisplayRemainingPercent.HasValue)
-            {
-                text.Append("剩余 ");
-                text.Append(snapshot.DisplayRemainingPercent.Value.ToString());
-                text.Append("%");
-            }
-            else
-            {
-                text.Append("额度未知");
-            }
-
-            if (snapshot.IsOlderThan(TimeSpan.FromMinutes(10)))
-            {
-                text.Append(" · 数据较旧");
-            }
-            else if (snapshot.IsFallback)
-            {
-                text.Append(" · 缓存");
-            }
-            else if (RealtimeIsUnavailable())
-            {
-                text.Append(" · 最近值");
-            }
-
-            return Truncate(text.ToString(), 63);
+            QuotaDisplayValue selected = _displayedQuota ?? _display.Select(DateTime.UtcNow);
+            string cached = selected.IsCached(DateTime.UtcNow) || RealtimeIsUnavailable() ? "（缓存）" : "";
+            return Truncate("Codex 当前 " + selected.Label + " " + selected.PercentText + cached +
+                " | " + BuildWindowQuotaText(snapshot), 63);
         }
 
         private void RefreshFreshnessPresentation()
@@ -270,7 +258,7 @@ namespace CodexQuotaTray
                 return;
             }
 
-            _popup.UpdateSnapshot(_lastSnapshot);
+            _popup.UpdateSnapshot(_lastSnapshot, _display, RealtimeIsUnavailable());
             UpdateIcon(_lastSnapshot);
             _notifyIcon.Text = BuildTooltip(_lastSnapshot);
             UpdateStatusItem();
@@ -278,12 +266,12 @@ namespace CodexQuotaTray
 
         private void UpdateIcon(QuotaSnapshot snapshot)
         {
+            _displayedQuota = _display.Select(DateTime.UtcNow);
             Icon nextIcon = IconRenderer.Create(
-                snapshot.DisplayRemainingPercent,
-                snapshot.IsUnlimited,
-                snapshot.IsFallback ||
-                snapshot.IsOlderThan(TimeSpan.FromMinutes(10)) ||
-                RealtimeIsUnavailable());
+                _displayedQuota.Remaining,
+                _displayedQuota.Unlimited,
+                _displayedQuota.IsCached(DateTime.UtcNow) || RealtimeIsUnavailable(),
+                _displayedQuota.IsReserve);
             Icon previous = _currentIcon;
             _currentIcon = nextIcon;
             _notifyIcon.Icon = nextIcon;
@@ -304,58 +292,21 @@ namespace CodexQuotaTray
 
         private void ShowLowQuotaAlert(QuotaSnapshot snapshot)
         {
-            int? remaining = snapshot.DisplayRemainingPercent;
-            if (!remaining.HasValue || remaining.Value > 20 || snapshot.IsOlderThan(TimeSpan.FromMinutes(10)))
-            {
-                if (remaining.HasValue && remaining.Value > 20)
-                {
-                    _lastAlertKey = null;
-                }
-
-                return;
-            }
-
-            int threshold = remaining.Value <= 5 ? 5 : (remaining.Value <= 10 ? 10 : 20);
-            string resetKey = (snapshot.Primary == null ? "" : snapshot.Primary.ResetsAtUnix.ToString()) + ":" +
-                (snapshot.Secondary == null ? "" : snapshot.Secondary.ResetsAtUnix.ToString());
-            string alertKey = resetKey + ":" + threshold.ToString();
-            DateTime now = DateTime.UtcNow;
-            if (String.Equals(alertKey, _lastAlertKey, StringComparison.Ordinal) ||
-                now - _lastLowQuotaAlertAtUtc < TimeSpan.FromMinutes(10))
-            {
-                return;
-            }
-
-            _lastAlertKey = alertKey;
-            _lastLowQuotaAlertAtUtc = now;
+            if (!_alertGate.ShouldAlert(_display, DateTime.UtcNow, RealtimeIsUnavailable())) return;
             _notifyIcon.BalloonTipTitle = "Codex 额度提醒";
-            string windowText = BuildWindowQuotaText(snapshot);
-            _notifyIcon.BalloonTipText = String.IsNullOrEmpty(windowText)
-                ? "剩余额度 " + remaining.Value.ToString() + "%"
-                : windowText;
+            _notifyIcon.BalloonTipText = BuildWindowQuotaText(snapshot);
             _notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
             _notifyIcon.ShowBalloonTip(5000);
         }
 
-        private static string BuildWindowQuotaText(QuotaSnapshot snapshot)
+        private string BuildWindowQuotaText(QuotaSnapshot snapshot)
         {
             if (snapshot == null)
             {
                 return String.Empty;
             }
 
-            List<string> values = new List<string>();
-            if (snapshot.FiveHourWindow != null)
-            {
-                values.Add("5h " + snapshot.FiveHourWindow.RemainingPercent.ToString() + "%");
-            }
-
-            if (snapshot.OneWeekWindow != null)
-            {
-                values.Add("1w " + snapshot.OneWeekWindow.RemainingPercent.ToString() + "%");
-            }
-
-            return String.Join(" · ", values.ToArray());
+            return _display.Summary(DateTime.UtcNow, RealtimeIsUnavailable());
         }
 
         private void TogglePopup()
@@ -366,7 +317,7 @@ namespace CodexQuotaTray
             }
             else
             {
-                _popup.UpdateSnapshot(_lastSnapshot);
+                _popup.UpdateSnapshot(_lastSnapshot, _display, RealtimeIsUnavailable());
                 _popup.ShowNearTaskbar();
             }
         }
@@ -384,7 +335,7 @@ namespace CodexQuotaTray
 
             try
             {
-                Clipboard.SetText(_lastSnapshot.BuildSummary());
+                Clipboard.SetText(BuildWindowQuotaText(_lastSnapshot) + "\r\n" + _lastSnapshot.BuildSummary());
                 _notifyIcon.BalloonTipTitle = "已复制";
                 _notifyIcon.BalloonTipText = "额度摘要已复制到剪贴板。";
                 _notifyIcon.BalloonTipIcon = ToolTipIcon.Info;
@@ -434,7 +385,8 @@ namespace CodexQuotaTray
             MessageBox.Show(
                 "优先通过 Codex App Server 读取账户的 rateLimits；连接不可用时，只读取本机 Codex 会话中的额度缓存。\r\n\r\n" +
                 "任务区域读取本机 Codex 会话中的任务生命周期和公开执行事件；进度与剩余时间为动态估算，不是 Codex 服务端承诺。\r\n\r\n" +
-                "本工具不会读取、复制或保存 auth.json 中的登录令牌。卡片和托盘提示分别显示 5h 与 1w 额度；托盘小图标显示两者中的较低值。",
+                "卡片固定显示 5h、1w 和 GPT reserve。托盘正常时优先显示 5h，否则显示周额度；主额度耗尽时，与有余量的 Reserve 每 5 秒轮换。Reserve 始终为黄字深底。\r\n\r\n" +
+                "本工具不会读取、复制或保存 auth.json 中的登录令牌。",
                 "Codex 额度 · 数据来源",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -483,6 +435,8 @@ namespace CodexQuotaTray
                 _closing = true;
                 _freshnessTimer.Stop();
                 _freshnessTimer.Dispose();
+                _rotationTimer.Stop();
+                _rotationTimer.Dispose();
                 _notifyIcon.Visible = false;
                 _monitor.Dispose();
                 _taskMonitor.Dispose();

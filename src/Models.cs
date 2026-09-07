@@ -57,6 +57,15 @@ namespace CodexQuotaTray
         public bool CreditsUnlimited { get; set; }
         public string CreditBalance { get; set; }
 
+        public bool IsReserve
+        {
+            get
+            {
+                return String.Equals(LimitId, "base_model_inference", StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(LimitName, "gpt-reserve", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
         public string DisplayName
         {
             get
@@ -139,6 +148,17 @@ namespace CodexQuotaTray
         public QuotaWindowInfo OneWeekWindow
         {
             get { return FindWindow(10080); }
+        }
+
+        public QuotaBucketInfo ReserveBucket
+        {
+            get
+            {
+                if (AdditionalBuckets != null)
+                    foreach (QuotaBucketInfo bucket in AdditionalBuckets)
+                        if (bucket.IsReserve) return bucket;
+                return null;
+            }
         }
 
         public int? DisplayRemainingPercent

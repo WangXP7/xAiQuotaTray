@@ -23,17 +23,21 @@ namespace CodexQuotaTray
         private readonly Label _oneWeekLabel;
         private readonly Label _fiveHourPercent;
         private readonly Label _oneWeekPercent;
+        private readonly Label _reserveLabel;
+        private readonly Label _reservePercent;
         private readonly Label _primaryTitle;
         private readonly Label _primaryValue;
         private readonly Label _secondaryTitle;
         private readonly Label _secondaryValue;
+        private readonly Label _reserveTitle;
+        private readonly Label _reserveValue;
         private readonly Label _extraTitle;
         private readonly Label _extraValue;
         private readonly Label _footer;
         private readonly Label _tasksTitle;
         private readonly Label _tasksCount;
         private readonly FlowLayoutPanel _tasksPanel;
-        private QuotaSnapshot _snapshot;
+        private readonly QuotaDisplayState _localDisplay = new QuotaDisplayState();
         private DateTime _ignoreDeactivateUntilUtc;
 
         public bool Pinned { get; private set; }
@@ -57,25 +61,29 @@ namespace CodexQuotaTray
             _title = MakeLabel("Codex 额度", 18, 14, 180, 24, 12f, FontStyle.Bold, Color.White);
             _plan = MakeLabel("", 228, 17, 120, 21, 9f, FontStyle.Regular, Color.FromArgb(148, 159, 173));
             _plan.TextAlign = ContentAlignment.MiddleRight;
-            _fiveHourLabel = MakeLabel("5h 额度", 18, 43, 140, 18, 9f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
-            _oneWeekLabel = MakeLabel("1w 额度", 190, 43, 140, 18, 9f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
-            _fiveHourPercent = MakeLabel("--", 17, 58, 145, 46, 27f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
-            _oneWeekPercent = MakeLabel("--", 189, 58, 145, 46, 27f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
+            _fiveHourLabel = MakeLabel("5h 额度", 18, 43, 105, 18, 8.5f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
+            _oneWeekLabel = MakeLabel("1w 额度", 130, 43, 105, 18, 8.5f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
+            _reserveLabel = MakeLabel("GPT reserve", 242, 43, 110, 18, 8.5f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
+            _fiveHourPercent = MakeLabel("--", 17, 58, 106, 46, 24f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
+            _oneWeekPercent = MakeLabel("--", 129, 58, 106, 46, 24f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
+            _reservePercent = MakeLabel("--", 241, 58, 110, 46, 24f, FontStyle.Bold, IconRenderer.ReserveForeground);
 
             _primaryTitle = MakeLabel("5h 额度", 18, 120, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
             _primaryValue = MakeLabel("—", 106, 120, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
             _secondaryTitle = MakeLabel("1w 额度", 18, 151, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
             _secondaryValue = MakeLabel("—", 106, 151, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
-            _extraTitle = MakeLabel("Credits", 18, 182, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
-            _extraValue = MakeLabel("—", 106, 182, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
+            _reserveTitle = MakeLabel("Reserve", 18, 182, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
+            _reserveValue = MakeLabel("未返回", 106, 182, 242, 24, 10f, FontStyle.Regular, IconRenderer.ReserveForeground);
+            _extraTitle = MakeLabel("Credits", 18, 213, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
+            _extraValue = MakeLabel("—", 106, 213, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
             _extraValue.AutoEllipsis = true;
-            _footer = MakeLabel("等待数据", 18, 220, 330, 20, 8.5f, FontStyle.Regular, Color.FromArgb(120, 132, 148));
-            _tasksTitle = MakeLabel("正在执行的任务", 18, 258, 190, 22, 10f, FontStyle.Bold, Color.White);
-            _tasksCount = MakeLabel("0 个", 224, 258, 124, 22, 8.5f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
+            _footer = MakeLabel("等待数据", 18, 251, 330, 20, 8.5f, FontStyle.Regular, Color.FromArgb(120, 132, 148));
+            _tasksTitle = MakeLabel("正在执行的任务", 18, 289, 190, 22, 10f, FontStyle.Bold, Color.White);
+            _tasksCount = MakeLabel("0 个", 224, 289, 124, 22, 8.5f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
             _tasksCount.TextAlign = ContentAlignment.MiddleRight;
 
             _tasksPanel = new BufferedFlowLayoutPanel();
-            _tasksPanel.Location = new Point(14, 286);
+            _tasksPanel.Location = new Point(14, 317);
             _tasksPanel.Size = new Size(338, 216);
             _tasksPanel.AutoScroll = false;
             _tasksPanel.WrapContents = false;
@@ -87,6 +95,7 @@ namespace CodexQuotaTray
             {
                 _title, _plan, _fiveHourLabel, _oneWeekLabel,
                 _fiveHourPercent, _oneWeekPercent,
+                _reserveLabel, _reservePercent, _reserveTitle, _reserveValue,
                 _primaryTitle, _primaryValue,
                 _secondaryTitle, _secondaryValue, _extraTitle, _extraValue,
                 _footer, _tasksTitle, _tasksCount, _tasksPanel
@@ -133,22 +142,34 @@ namespace CodexQuotaTray
 
         public void UpdateSnapshot(QuotaSnapshot snapshot)
         {
-            _snapshot = snapshot;
+            _localDisplay.Update(snapshot);
+            UpdateSnapshot(snapshot, _localDisplay, false);
+        }
+
+        public void UpdateSnapshot(QuotaSnapshot snapshot, QuotaDisplayState display, bool disconnected)
+        {
             if (snapshot == null)
             {
                 return;
             }
 
-            SetHeadlineWindow(_fiveHourPercent, snapshot.FiveHourWindow, snapshot.IsUnlimited);
-            SetHeadlineWindow(_oneWeekPercent, snapshot.OneWeekWindow, snapshot.IsUnlimited);
+            DateTime now = DateTime.UtcNow;
+            SetHeadlineWindow(_fiveHourPercent, display.FiveHour, false);
+            SetHeadlineWindow(_oneWeekPercent, display.Week, false);
+            SetHeadlineWindow(_reservePercent, display.Reserve, true);
+            _fiveHourLabel.Text = "5h" + CacheSuffix(display.FiveHour, now, disconnected);
+            _oneWeekLabel.Text = "1w" + CacheSuffix(display.Week, now, disconnected);
+            _reserveLabel.Text = "GPT reserve";
             _plan.Text = String.IsNullOrEmpty(snapshot.PlanType)
                 ? String.Empty
                 : QuotaFormatting.FormatPlan(snapshot.PlanType);
 
-            SetWindowRow(_primaryTitle, _primaryValue, snapshot.FiveHourWindow, "5h 额度");
-            SetWindowRow(_secondaryTitle, _secondaryValue, snapshot.OneWeekWindow, "1w 额度");
+            SetWindowRow(_primaryTitle, _primaryValue, display.FiveHour, "5h", now, disconnected);
+            SetWindowRow(_secondaryTitle, _secondaryValue, display.Week, "1w", now, disconnected);
+            SetWindowRow(_reserveTitle, _reserveValue, display.Reserve, "Reserve", now, disconnected);
 
-            if (snapshot.AdditionalBuckets != null && snapshot.AdditionalBuckets.Count > 0)
+            if (snapshot.AdditionalBuckets != null && snapshot.AdditionalBuckets.Exists(
+                delegate(QuotaBucketInfo bucket) { return !bucket.IsReserve; }))
             {
                 _extraTitle.Text = "其它额度";
                 _extraValue.Text = FormatAdditionalBuckets(snapshot);
@@ -171,7 +192,8 @@ namespace CodexQuotaTray
                     : (String.IsNullOrEmpty(snapshot.CreditBalance) ? "—" : snapshot.CreditBalance);
             }
 
-            string freshness = snapshot.IsOlderThan(TimeSpan.FromMinutes(10)) ? " · 数据较旧" : String.Empty;
+            string freshness = disconnected ? " · 断线缓存" :
+                (snapshot.IsFallback ? " · 缓存" : (snapshot.IsOlderThan(TimeSpan.FromMinutes(10)) ? " · 数据较旧" : String.Empty));
             _footer.Text = snapshot.SourceName + " · " + snapshot.FetchedAtUtc.ToLocalTime().ToString("HH:mm:ss") + freshness;
             Invalidate();
         }
@@ -219,7 +241,7 @@ namespace CodexQuotaTray
             int oldRight = Right;
             int oldBottom = Bottom;
             int panelHeight = taskCount <= 0 ? 112 : 8 + (taskCount * 104);
-            int targetHeight = 286 + panelHeight + 18;
+            int targetHeight = _tasksPanel.Top + panelHeight + 18;
 
             MinimumSize = Size.Empty;
             MaximumSize = Size.Empty;
@@ -264,9 +286,10 @@ namespace CodexQuotaTray
             {
                 args.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
                 args.Graphics.DrawLine(separator, 18, 110, Width - 18, 110);
-                args.Graphics.DrawLine(separator, 181, 48, 181, 101);
-                args.Graphics.DrawLine(separator, 18, 213, Width - 18, 213);
-                args.Graphics.DrawLine(separator, 18, 249, Width - 18, 249);
+                args.Graphics.DrawLine(separator, 121, 48, 121, 101);
+                args.Graphics.DrawLine(separator, 233, 48, 233, 101);
+                args.Graphics.DrawLine(separator, 18, 244, Width - 18, 244);
+                args.Graphics.DrawLine(separator, 18, 280, Width - 18, 280);
             }
         }
 
@@ -354,16 +377,17 @@ namespace CodexQuotaTray
             return label;
         }
 
-        private static void SetWindowRow(Label title, Label value, QuotaWindowInfo window, string fallbackTitle)
+        private static void SetWindowRow(Label title, Label value, QuotaDisplayValue window,
+            string fallbackTitle, DateTime now, bool disconnected)
         {
-            title.Text = fallbackTitle;
+            title.Text = fallbackTitle + CacheSuffix(window, now, disconnected);
             if (window == null)
             {
-                value.Text = "—";
+                value.Text = "未返回";
                 return;
             }
 
-            value.Text = "剩余 " + window.RemainingPercent.ToString() + "%";
+            value.Text = "剩余 " + window.PercentText;
             if (window.ResetLocalTime.HasValue)
             {
                 value.Text += " · " + QuotaFormatting.FormatReset(window.ResetLocalTime);
@@ -372,32 +396,28 @@ namespace CodexQuotaTray
 
         private static void SetHeadlineWindow(
             Label value,
-            QuotaWindowInfo window,
-            bool unlimited)
+            QuotaDisplayValue window,
+            bool reserve)
         {
-            if (unlimited)
-            {
-                value.Text = "∞";
-                value.ForeColor = IconRenderer.GetColor(null, true);
-                return;
-            }
+            value.Text = window == null ? "--" : window.PercentText;
+            value.ForeColor = reserve ? IconRenderer.ReserveForeground :
+                IconRenderer.GetColor(window == null ? null : window.Remaining, window != null && window.Unlimited);
+        }
 
-            int? remaining = window == null
-                ? (int?)null
-                : window.RemainingPercent;
-            value.Text = remaining.HasValue
-                ? remaining.Value.ToString() + "%"
-                : "--";
-            value.ForeColor = IconRenderer.GetColor(remaining, false);
+        private static string CacheSuffix(QuotaDisplayValue value, DateTime now, bool disconnected)
+        {
+            return value != null && (disconnected || value.IsCached(now)) ? " · 缓存" : String.Empty;
         }
 
         private static string FormatAdditionalBuckets(QuotaSnapshot snapshot)
         {
             string text = String.Empty;
-            int count = Math.Min(2, snapshot.AdditionalBuckets.Count);
+            List<QuotaBucketInfo> buckets = snapshot.AdditionalBuckets.FindAll(
+                delegate(QuotaBucketInfo bucket) { return !bucket.IsReserve; });
+            int count = Math.Min(2, buckets.Count);
             for (int index = 0; index < count; index++)
             {
-                QuotaBucketInfo bucket = snapshot.AdditionalBuckets[index];
+                QuotaBucketInfo bucket = buckets[index];
                 if (index > 0) text += " / ";
                 text += bucket.DisplayName + " ";
                 if (bucket.IsUnlimited)
@@ -414,7 +434,7 @@ namespace CodexQuotaTray
                 }
             }
 
-            if (snapshot.AdditionalBuckets.Count > count)
+            if (buckets.Count > count)
             {
                 text += " …";
             }

@@ -7,6 +7,8 @@ namespace CodexQuotaTray
 {
     internal static class IconRenderer
     {
+        public static readonly Color ReserveForeground = Color.FromArgb(255, 214, 64);
+        public static readonly Color ReserveBackground = Color.FromArgb(27, 30, 35);
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyIcon(IntPtr handle);
 
@@ -16,6 +18,11 @@ namespace CodexQuotaTray
         }
 
         public static Icon Create(int? remainingPercent, bool unlimited, bool disconnected)
+        {
+            return Create(remainingPercent, unlimited, disconnected, false);
+        }
+
+        public static Icon Create(int? remainingPercent, bool unlimited, bool disconnected, bool reserve)
         {
             const int size = 16;
             using (Bitmap bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
@@ -27,7 +34,7 @@ namespace CodexQuotaTray
                 graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 graphics.Clear(Color.Transparent);
 
-                Color fill = GetColor(remainingPercent, unlimited);
+                Color fill = reserve ? ReserveBackground : GetColor(remainingPercent, unlimited);
                 using (SolidBrush background = new SolidBrush(fill))
                 using (GraphicsPath backgroundPath = CreateRoundedRectangle(
                     new RectangleF(0f, 0f, 16f, 16f), 2.2f))
@@ -59,13 +66,23 @@ namespace CodexQuotaTray
                 float fontSize = text.Length >= 2 ? 13f : 15f;
 
                 using (Font font = new Font(fontName, fontSize, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (SolidBrush foreground = new SolidBrush(disconnected ? Color.Black : Color.White))
+                using (SolidBrush foreground = new SolidBrush(reserve ? ReserveForeground :
+                    (disconnected ? Color.Black : Color.White)))
                 using (StringFormat format = new StringFormat(StringFormat.GenericTypographic))
                 {
                     format.Alignment = StringAlignment.Center;
                     format.LineAlignment = StringAlignment.Center;
                     format.FormatFlags = StringFormatFlags.NoWrap;
                     graphics.DrawString(text, font, foreground, new Rectangle(1, -1, 16, 18), format);
+                }
+
+                if (reserve && disconnected)
+                {
+                    using (Pen border = new Pen(Color.FromArgb(198, 205, 215)))
+                    {
+                        border.DashStyle = DashStyle.Dot;
+                        graphics.DrawRectangle(border, 0, 0, 15, 15);
+                    }
                 }
 
                 IntPtr handle = bitmap.GetHicon();
