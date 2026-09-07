@@ -28,6 +28,7 @@ namespace CodexQuotaTray
         private QuotaDisplayValue _displayedQuota;
         private Icon _currentIcon;
         private QuotaSnapshot _lastSnapshot;
+        private TokenUsageSnapshot _lastTokenUsage;
         private string _connectionStatus = "正在启动…";
         private bool _closing;
 
@@ -127,6 +128,14 @@ namespace CodexQuotaTray
 
             _taskMonitor = new CodexTaskMonitor();
             _taskMonitor.TasksChanged += OnTasksChanged;
+            _taskMonitor.TokenUsageChanged += delegate(TokenUsageSnapshot usage)
+            {
+                RunOnUi(delegate
+                {
+                    _lastTokenUsage = usage;
+                    _popup.UpdateTokenUsage(usage);
+                });
+            };
             _taskMonitor.Start();
 
             _freshnessTimer = new Timer();
@@ -335,7 +344,8 @@ namespace CodexQuotaTray
 
             try
             {
-                Clipboard.SetText(BuildWindowQuotaText(_lastSnapshot) + "\r\n" + _lastSnapshot.BuildSummary());
+                Clipboard.SetText(BuildWindowQuotaText(_lastSnapshot) + "\r\n" + _lastSnapshot.BuildSummary() +
+                    (_lastTokenUsage == null ? "" : "\r\n\r\n" + _lastTokenUsage.BuildSummary()));
                 _notifyIcon.BalloonTipTitle = "已复制";
                 _notifyIcon.BalloonTipText = "额度摘要已复制到剪贴板。";
                 _notifyIcon.BalloonTipIcon = ToolTipIcon.Info;

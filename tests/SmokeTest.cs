@@ -40,6 +40,7 @@ namespace CodexQuotaTray.Tests
                 TestTwoDigitReadability();
                 TestDisconnectedIconColors();
                 TestTaskMonitor();
+                TokenUsageTests.Run();
                 TestTaskPanelExpansion();
 
                 QuotaSnapshot snapshot = SessionLogQuotaProvider.ReadLatest();
@@ -491,11 +492,13 @@ namespace CodexQuotaTray.Tests
             using (QuotaPopupForm form = new QuotaPopupForm())
             {
                 form.UpdateSnapshot(snapshot);
+                form.UpdateTokenUsage(TokenUsageTests.Sample());
                 form.UpdateTasks(new List<CodexTaskInfo>
                 {
                     new CodexTaskInfo
                     {
                         Id = "task-preview-1",
+                        TokenUsage = TokenUsageTests.Sample(),
                         Name = "增加 Codex 并行任务状态区域",
                         Detail = "正在编译程序并检查任务卡片布局",
                         StartedAtUtc = DateTime.UtcNow.AddMinutes(-4).AddSeconds(-18),
@@ -505,6 +508,7 @@ namespace CodexQuotaTray.Tests
                     new CodexTaskInfo
                     {
                         Id = "task-preview-2",
+                        TokenUsage = TokenUsageTests.Sample(),
                         Name = "后台测试额度数据刷新",
                         Detail = "正在运行测试",
                         StartedAtUtc = DateTime.UtcNow.AddMinutes(-1).AddSeconds(-12),
@@ -514,6 +518,7 @@ namespace CodexQuotaTray.Tests
                     new CodexTaskInfo
                     {
                         Id = "task-preview-3",
+                        TokenUsage = TokenUsageTests.Sample(),
                         Name = "验证断线恢复后的图标颜色",
                         Detail = "确保实时数据恢复后数字自动变回白色",
                         StartedAtUtc = DateTime.UtcNow.AddSeconds(-44),

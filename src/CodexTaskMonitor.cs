@@ -17,6 +17,7 @@ namespace CodexQuotaTray
         public DateTime UpdatedAtUtc { get; set; }
         public int EstimatedProgressPercent { get; set; }
         public TimeSpan EstimatedRemaining { get; set; }
+        public TokenUsageSnapshot TokenUsage { get; set; }
     }
 
     internal sealed class CodexTaskMonitor : IDisposable
@@ -33,8 +34,10 @@ namespace CodexQuotaTray
         private Timer _timer;
         private int _scanRunning;
         private volatile bool _disposed;
+        private TokenUsageSnapshot _latestTokenUsage;
 
         public event Action<IList<CodexTaskInfo>> TasksChanged;
+        public event Action<TokenUsageSnapshot> TokenUsageChanged;
 
         public void Start()
         {
@@ -61,6 +64,8 @@ namespace CodexQuotaTray
                 {
                     handler(tasks);
                 }
+                Action<TokenUsageSnapshot> tokenHandler = TokenUsageChanged;
+                if (tokenHandler != null && _latestTokenUsage != null) tokenHandler(_latestTokenUsage);
             }
             catch
             {
@@ -106,6 +111,12 @@ namespace CodexQuotaTray
 
                     cached.Length = file.Length;
                     cached.LastWriteTimeUtc = file.LastWriteTimeUtc;
+                    if (parsed.TokenUsage != null)
+                    {
+                        cached.TokenUsage = parsed.TokenUsage;
+                        if (_latestTokenUsage == null || parsed.TokenUsage.ObservedAtUtc >= _latestTokenUsage.ObservedAtUtc)
+                            _latestTokenUsage = parsed.TokenUsage;
+                    }
                     _cache[file.FullName] = cached;
                 }
             }
@@ -128,6 +139,7 @@ namespace CodexQuotaTray
                 }
 
                 CodexTaskInfo task = Clone(cached.ActiveTask);
+                task.TokenUsage = cached.TokenUsage;
                 ApplyEstimate(task, now);
                 tasks.Add(task);
             }
@@ -262,7 +274,14 @@ namespace CodexQuotaTray
                         string type = GetString(payload, "type");
                         DateTime eventTime = ParseEventTime(root, file.LastWriteTimeUtc);
 
-                        if (String.Equals(type, "task_started", StringComparison.Ordinal))
+                        if (String.Equals(GetString(root, "type"), "event_msg", StringComparison.Ordinal) &&
+                            String.Equals(type, "token_count", StringComparison.Ordinal))
+                        {
+                            TokenUsageSnapshot usage = TokenUsageSnapshot.Parse(GetValue(payload, "info"), eventTime);
+                            if (usage != null && (result.TokenUsage == null || usage.ObservedAtUtc >= result.TokenUsage.ObservedAtUtc))
+                                result.TokenUsage = usage;
+                        }
+                        else if (String.Equals(type, "task_started", StringComparison.Ordinal))
                         {
                             string turnId = GetString(payload, "turn_id");
                             result.ActiveTask = new CodexTaskInfo
@@ -395,6 +414,7 @@ namespace CodexQuotaTray
         private static bool IsRelevant(string line)
         {
             return line.IndexOf("\"task_started\"", StringComparison.Ordinal) >= 0 ||
+                line.IndexOf("\"token_count\"", StringComparison.Ordinal) >= 0 ||
                 line.IndexOf("\"task_complete\"", StringComparison.Ordinal) >= 0 ||
                 line.IndexOf("\"user_message\"", StringComparison.Ordinal) >= 0 ||
                 line.IndexOf("\"agent_message\"", StringComparison.Ordinal) >= 0 ||
@@ -556,6 +576,7 @@ namespace CodexQuotaTray
             public long Length;
             public DateTime LastWriteTimeUtc;
             public CodexTaskInfo ActiveTask;
+            public TokenUsageSnapshot TokenUsage;
         }
 
         private sealed class ParseResult
@@ -564,6 +585,7 @@ namespace CodexQuotaTray
             public CodexTaskInfo ActiveTask;
             public string LastActivityDetail;
             public DateTime LastActivityUtc;
+            public TokenUsageSnapshot TokenUsage;
         }
     }
 }
