@@ -62,6 +62,9 @@ namespace CodexQuotaTray.Tests
                 RenderPopup(snapshot, previewPath);
                 RenderPopup(QuotaDisplayTests.Snapshot(100, 52, 54, DateTime.UtcNow),
                     Path.Combine(Path.GetDirectoryName(previewPath), "three-quotas-preview.png"));
+                QuotaSnapshot proPreview = QuotaDisplayTests.Snapshot(100, 68, 54, DateTime.UtcNow);
+                proPreview.PlanType = "pro";
+                RenderPopup(proPreview, Path.Combine(Path.GetDirectoryName(previewPath), "pro-quotas-preview.png"));
                 RenderIconPreview(iconPreviewPath);
                 Console.WriteLine("PREVIEW=" + previewPath);
                 Console.WriteLine("ICON_PREVIEW=" + iconPreviewPath);

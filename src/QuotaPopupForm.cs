@@ -44,6 +44,8 @@ namespace CodexQuotaTray
         private readonly FlowLayoutPanel _tasksPanel;
         private readonly QuotaDisplayState _localDisplay = new QuotaDisplayState();
         private DateTime _ignoreDeactivateUntilUtc;
+        private bool _weeklyOnlyLayout;
+        private int _taskCount;
 
         public bool Pinned { get; private set; }
 
@@ -167,15 +169,16 @@ namespace CodexQuotaTray
             }
 
             DateTime now = DateTime.UtcNow;
+            SetQuotaLayout(display.WeeklyOnlyPlan);
             SetHeadlineWindow(_fiveHourPercent, display.FiveHour, false);
             SetHeadlineWindow(_oneWeekPercent, display.Week, false);
             SetHeadlineWindow(_reservePercent, display.Reserve, true);
             _fiveHourLabel.Text = "5h" + CacheSuffix(display.FiveHour, now, disconnected);
             _oneWeekLabel.Text = "1w" + CacheSuffix(display.Week, now, disconnected);
             _reserveLabel.Text = "GPT reserve";
-            _plan.Text = String.IsNullOrEmpty(snapshot.PlanType)
+            _plan.Text = String.IsNullOrEmpty(display.PlanType)
                 ? String.Empty
-                : QuotaFormatting.FormatPlan(snapshot.PlanType);
+                : QuotaFormatting.FormatPlan(display.PlanType);
 
             SetWindowRow(_primaryTitle, _primaryValue, display.FiveHour, "5h", now, disconnected);
             SetWindowRow(_secondaryTitle, _secondaryValue, display.Week, "1w", now, disconnected);
@@ -211,6 +214,29 @@ namespace CodexQuotaTray
             Invalidate();
         }
 
+        private void SetQuotaLayout(bool weeklyOnly)
+        {
+            if (_weeklyOnlyLayout == weeklyOnly) return;
+            SuspendLayout();
+            int shift = weeklyOnly ? -31 : 31;
+            foreach (Control control in Controls)
+            {
+                if (control != _primaryTitle && control != _primaryValue && control.Top >= 120)
+                    control.Top += shift;
+            }
+            _weeklyOnlyLayout = weeklyOnly;
+            _fiveHourLabel.Visible = _fiveHourPercent.Visible = !weeklyOnly;
+            _primaryTitle.Visible = _primaryValue.Visible = !weeklyOnly;
+            _oneWeekLabel.Left = weeklyOnly ? 18 : 130;
+            _oneWeekPercent.Left = weeklyOnly ? 17 : 129;
+            _oneWeekPercent.Width = weeklyOnly ? 162 : 106;
+            _reserveLabel.Left = weeklyOnly ? 188 : 242;
+            _reservePercent.Left = weeklyOnly ? 187 : 241;
+            _reservePercent.Width = weeklyOnly ? 162 : 110;
+            ResizeTaskArea(_taskCount);
+            ResumeLayout();
+        }
+
         public void UpdateTokenUsage(TokenUsageSnapshot usage)
         {
             if (usage == null) return;
@@ -238,6 +264,7 @@ namespace CodexQuotaTray
             }
 
             int count = tasks == null ? 0 : tasks.Count;
+            _taskCount = count;
             ResizeTaskArea(count);
             _tasksCount.Text = count <= 1
                 ? count.ToString() + " 个"
@@ -315,11 +342,16 @@ namespace CodexQuotaTray
             {
                 args.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
                 args.Graphics.DrawLine(separator, 18, 110, Width - 18, 110);
-                args.Graphics.DrawLine(separator, 121, 48, 121, 101);
-                args.Graphics.DrawLine(separator, 233, 48, 233, 101);
-                args.Graphics.DrawLine(separator, 18, 244, Width - 18, 244);
-                args.Graphics.DrawLine(separator, 18, 280, Width - 18, 280);
-                args.Graphics.DrawLine(separator, 18, 415, Width - 18, 415);
+                if (_weeklyOnlyLayout) args.Graphics.DrawLine(separator, 178, 48, 178, 101);
+                else
+                {
+                    args.Graphics.DrawLine(separator, 121, 48, 121, 101);
+                    args.Graphics.DrawLine(separator, 233, 48, 233, 101);
+                }
+                int shift = _weeklyOnlyLayout ? -31 : 0;
+                args.Graphics.DrawLine(separator, 18, 244 + shift, Width - 18, 244 + shift);
+                args.Graphics.DrawLine(separator, 18, 280 + shift, Width - 18, 280 + shift);
+                args.Graphics.DrawLine(separator, 18, 415 + shift, Width - 18, 415 + shift);
             }
         }
 

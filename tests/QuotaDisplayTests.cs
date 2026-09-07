@@ -23,6 +23,7 @@ namespace CodexQuotaTray.Tests
             CheckSelection(100, null, null, "5h", 100, "5h", 100, now);
             CheckSelection(null, null, 54, "额度", null, "额度", null, now);
             TestRecoveryAndCache(now);
+            TestProWeeklyOnly(now);
             TestReserveParsing(now);
             TestAlerts(now);
             TestReserveColors();
@@ -67,8 +68,47 @@ namespace CodexQuotaTray.Tests
             pro = Snapshot(60, 48, 53, now.AddSeconds(9));
             pro.PlanType = "pro";
             state.Update(pro);
-            Check(state.Select(now.AddSeconds(9)), "5h", 60);
+            Check(state.Select(now.AddSeconds(9)), "1w", 48);
             Console.WriteLine("QUOTA_CACHE_RECOVERY_AND_PLAN_CHANGE=ok");
+        }
+
+        private static void TestProWeeklyOnly(DateTime now)
+        {
+            foreach (string plan in new[] { "pro", "Pro", "business", "team", "enterprise" })
+            {
+                QuotaDisplayState state = new QuotaDisplayState();
+                state.Update(Snapshot(95, 70, 54, now));
+                QuotaSnapshot snapshot = Snapshot(95, 68, 54, now.AddSeconds(1));
+                snapshot.PlanType = plan;
+                state.Update(snapshot);
+                Check(state.Select(now), "1w", 68);
+                Check(state.Select(now.AddSeconds(5)), "1w", 68);
+                if (state.FiveHour != null || state.Summary(now, false).Contains("5h"))
+                    throw new Exception("Pro leaked five-hour quota into display.");
+                snapshot = Snapshot(95, 0, 54, now.AddSeconds(2));
+                snapshot.PlanType = plan;
+                state.Update(snapshot);
+                Check(state.Select(now.AddSeconds(2)), "GPT reserve", 54);
+                Check(state.Select(now.AddSeconds(7)), "GPT reserve", 54);
+                Check(state.Select(now.AddSeconds(12)), "GPT reserve", 54);
+                snapshot = Snapshot(100, 0, 54, now.AddSeconds(3));
+                snapshot.IsFallback = true;
+                state.Update(snapshot);
+                if (!state.WeeklyOnlyPlan || state.FiveHour != null)
+                    throw new Exception("Old Plus cache restored five-hour quota for Pro.");
+                snapshot = Snapshot(null, 40, 54, now.AddSeconds(4));
+                snapshot.PlanType = plan;
+                state.Update(snapshot);
+                Check(state.Select(now.AddSeconds(4)), "1w", 40);
+                snapshot = Snapshot(90, null, 54, now.AddSeconds(5));
+                snapshot.PlanType = plan;
+                state.Update(snapshot);
+                Check(state.Select(now.AddSeconds(5)), "1w", 40);
+                if (!state.Week.FromCache) throw new Exception("Pro lost weekly cache.");
+                state.Update(Snapshot(80, 40, 54, now.AddSeconds(6)));
+                Check(state.Select(now.AddSeconds(6)), "5h", 80);
+            }
+            Console.WriteLine("PRO_WEEKLY_ONLY_NO_5H_FIXED_RESERVE=ok");
         }
 
         private static void TestReserveParsing(DateTime now)

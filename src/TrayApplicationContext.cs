@@ -395,7 +395,7 @@ namespace CodexQuotaTray
             MessageBox.Show(
                 "优先通过 Codex App Server 读取账户的 rateLimits；连接不可用时，只读取本机 Codex 会话中的额度缓存。\r\n\r\n" +
                 "任务区域读取本机 Codex 会话中的任务生命周期和公开执行事件；进度与剩余时间为动态估算，不是 Codex 服务端承诺。\r\n\r\n" +
-                "卡片固定显示 5h、1w 和 GPT reserve。托盘正常时优先显示 5h，否则显示周额度；主额度耗尽时，与有余量的 Reserve 每 5 秒轮换。Reserve 始终为黄字深底。\r\n\r\n" +
+                "Pro 按周额度显示，不显示 5h；周额度归零时固定显示 GPT reserve。其它套餐保留原有额度轮换规则。Reserve 始终为黄字深底。\r\n\r\n" +
                 "本工具不会读取、复制或保存 auth.json 中的登录令牌。",
                 "Codex 额度 · 数据来源",
                 MessageBoxButtons.OK,
