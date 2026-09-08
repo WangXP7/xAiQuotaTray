@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace CodexQuotaTray
@@ -19,8 +20,19 @@ namespace CodexQuotaTray
         private readonly List<DailyTokenUsage> _periods = new List<DailyTokenUsage>();
         private TokenUsageSnapshot _session;
         private DailyTokenSnapshot _history;
+        private readonly ComboBox _modelFilter;
+        private bool _updatingModels;
         private int _hover = -2;
         internal int RenderedValueCount { get; private set; }
+        internal string SelectedModel { get { return _modelFilter.SelectedIndex <= 0 ? null : _modelFilter.SelectedItem as string; } }
+        internal DailyTokenSnapshot FilteredHistory
+        {
+            get
+            {
+                DailyTokenSnapshot selected;
+                return _history != null && SelectedModel != null && _history.Models.TryGetValue(SelectedModel, out selected) ? selected : _history;
+            }
+        }
 
         public TokenDashboardControl()
         {
@@ -28,9 +40,50 @@ namespace CodexQuotaTray
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Size = new Size(692, 444);
             BackColor = Color.FromArgb(27, 30, 35);
+            _modelFilter = new ComboBox { Location = new Point(142, 7), Width = 218,
+                DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+                DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 18,
+                BackColor = Color.FromArgb(41, 49, 62), ForeColor = Color.White,
+                Font = new Font("Microsoft YaHei UI", 8.5f) };
+            _modelFilter.Items.Add("全部模型");
+            _modelFilter.DrawItem += delegate(object sender, DrawItemEventArgs args)
+            {
+                bool selected = (args.State & DrawItemState.Selected) != 0;
+                using (SolidBrush background = new SolidBrush(selected ? Color.FromArgb(54, 69, 91) : Color.FromArgb(41, 49, 62)))
+                    args.Graphics.FillRectangle(background, args.Bounds);
+                if (args.Index >= 0)
+                    TextRenderer.DrawText(args.Graphics, _modelFilter.Items[args.Index].ToString(), _modelFilter.Font,
+                        new Rectangle(args.Bounds.X + 5, args.Bounds.Y, args.Bounds.Width - 7, args.Bounds.Height),
+                        Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            };
+            _modelFilter.SelectedIndex = 0;
+            _modelFilter.SelectedIndexChanged += delegate { if (!_updatingModels) { _hover = -2; Invalidate(); } };
+            _tooltip.SetToolTip(_modelFilter, "按日志模型筛选合计与日/周图表；最近会话保持原口径。缺失模型不作猜测。");
+            Controls.Add(_modelFilter);
         }
         public void UpdateSession(TokenUsageSnapshot value) { if (value != null) _session = value; _hover = -2; Invalidate(); }
-        public void UpdateDaily(DailyTokenSnapshot value) { if (value != null) _history = value; _hover = -2; Invalidate(); }
+        public void UpdateDaily(DailyTokenSnapshot value)
+        {
+            if (value != null)
+            {
+                _history = value;
+                string selected = SelectedModel;
+                string[] names = value.Models.Keys.OrderBy(name => name, StringComparer.Ordinal).ToArray();
+                if (!_modelFilter.Items.Cast<string>().Skip(1).SequenceEqual(names))
+                {
+                    _updatingModels = true;
+                    _modelFilter.Items.Clear();
+                    _modelFilter.Items.Add("全部模型");
+                    _modelFilter.Items.AddRange(names);
+                    _modelFilter.SelectedIndex = selected == null ? 0 : Math.Max(0, _modelFilter.Items.IndexOf(selected));
+                    _updatingModels = false;
+                }
+            }
+            _hover = -2;
+            Invalidate();
+        }
+
+        internal void SelectModel(string model) { _modelFilter.SelectedIndex = model == null ? 0 : _modelFilter.Items.IndexOf(model); }
 
         protected override void OnPaint(PaintEventArgs args)
         {
@@ -44,13 +97,14 @@ namespace CodexQuotaTray
             string scope = _history == null ? "正在读取本机记录" : (_history.IsLoading ?
                 "索引 " + _history.IndexedFiles + "/" + _history.TotalFiles :
                 (_history.IsPartial ? "本机记录 · 部分历史不完整" : "本机记录 · 数值直接显示"));
-            DrawText(g, scope, 230, 10, Width - 242, 18, 8.5f, Muted, false, true);
+            DrawText(g, scope, 372, 10, Width - 384, 18, 8.5f, Muted, false, true);
+            DailyTokenSnapshot filtered = FilteredHistory;
             int metricWidth = (Width - 40) / 3;
-            Metric(g, "今日记录", _history == null ? (long?)null : _history.Today, 12, metricWidth, Teal);
-            Metric(g, "14 天合计", _history == null ? (long?)null : _history.Total, 20 + metricWidth, metricWidth, Blue);
-            Metric(g, "3 个月合计", _history == null ? (long?)null : _history.ThreeMonthTotal, 28 + metricWidth * 2, metricWidth, Purple);
+            Metric(g, "今日记录", filtered == null ? (long?)null : filtered.Today, 12, metricWidth, Teal);
+            Metric(g, "14 天合计", filtered == null ? (long?)null : filtered.Total, 20 + metricWidth, metricWidth, Blue);
+            Metric(g, "3 个月合计", filtered == null ? (long?)null : filtered.ThreeMonthTotal, 28 + metricWidth * 2, metricWidth, Purple);
 
-            DailyTokenSnapshot history = _history ?? DailyTokenSnapshot.Empty(DateTime.UtcNow);
+            DailyTokenSnapshot history = filtered ?? DailyTokenSnapshot.Empty(DateTime.UtcNow);
             int chartWidth = (Width - 40) / 2;
             DrawText(g, "近 14 天 · 每日", 12, 84, chartWidth, 20, 9, Color.White, true);
             DrawText(g, "近 3 个月 · 每周（周一至周日）", 28 + chartWidth, 84, chartWidth, 20, 9, Color.White, true);
@@ -61,7 +115,7 @@ namespace CodexQuotaTray
             DrawHistory(g, history.Weeks, 28 + chartWidth, chartWidth, true);
 
             using (Pen line = new Pen(Color.FromArgb(54, 64, 79))) g.DrawLine(line, 12, 363, Width - 12, 363);
-            DrawText(g, "最近会话  " + (_session == null ? "--" : Number(_session.Total.Total)),
+            DrawText(g, "最近会话（不随筛选） " + (_session == null ? "--" : Number(_session.Total.Total)),
                 12, 369, Width / 2 - 12, 23, 11, Color.White, true);
             DrawText(g, "最近请求  " + (_session == null ? "--" : Number(_session.Last == null ? null : _session.Last.Total)),
                 Width / 2, 371, Width / 2 - 12, 21, 9, Muted, false, true);
@@ -147,11 +201,11 @@ namespace CodexQuotaTray
             for (int i = 0; i < _hitAreas.Count; i++) if (_hitAreas[i].Contains(args.Location)) next = i;
             if (next == _hover) return;
             _hover = next;
-            string detail = _history == null ? "等待本机记录" : _history.BuildSummary();
+            string detail = FilteredHistory == null ? "等待本机记录" : FilteredHistory.BuildSummary();
             if (next >= 0 && _history != null)
             {
                 DailyTokenUsage period = _periods[next];
-                detail = period.Date.ToString("yyyy-MM-dd") + "～" + period.EndDate.ToString("yyyy-MM-dd") +
+                detail = (SelectedModel ?? "全部模型") + "\r\n" + period.Date.ToString("yyyy-MM-dd") + "～" + period.EndDate.ToString("yyyy-MM-dd") +
                     "\r\nToken " + TokenFormatting.Exact(period.Total) +
                     "\r\n输入 " + TokenFormatting.Exact((period.MissingFields & 1) == 0 ? (long?)period.Input : null) +
                     "（缓存 " + TokenFormatting.Exact((period.MissingFields & 2) == 0 ? (long?)period.CachedInput : null) + "）" +

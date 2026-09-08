@@ -43,6 +43,7 @@ namespace CodexQuotaTray.Tests
                 TestTaskMonitor();
                 TokenUsageTests.Run();
                 DailyTokenTests.Run(Path.GetDirectoryName(previewPath));
+                ModelTokenTests.Run(Path.GetDirectoryName(previewPath));
                 TestTaskPanelExpansion();
 
                 QuotaSnapshot snapshot = SessionLogQuotaProvider.ReadLatest();
@@ -460,6 +461,9 @@ namespace CodexQuotaTray.Tests
                 foreach (Control control in form.Controls)
                     if (control.Visible && (control.Text == "5h 通用" || control.Text == "1w 通用" || control.Text == "GPT reserve")) headlineCount++;
                 if (headlineCount != 3) throw new Exception("The detail card must always show all three common quota labels.");
+                foreach (Control control in form.Controls)
+                    if (control.Text.StartsWith("Spark ") && (control.Left < 510 || control.Bottom > 140))
+                        throw new Exception("Spark quota must be in the top-right quota row.");
                 form.Hide();
             }
 

@@ -8,6 +8,7 @@ namespace CodexQuotaTray.Tests
 {
     internal static class TokenUsageTests
     {
+        private static DateTime _eventTime;
         internal static TokenUsageSnapshot Sample()
         {
             return TokenUsageSnapshot.Parse(new JavaScriptSerializer().DeserializeObject(Info(1234567)), DateTime.UtcNow);
@@ -22,12 +23,15 @@ namespace CodexQuotaTray.Tests
 
         private static string Event(string type, string extra)
         {
-            return "{\"timestamp\":\"" + DateTime.UtcNow.ToString("o") +
+            _eventTime = _eventTime.AddMilliseconds(1);
+            return "{\"timestamp\":\"" + _eventTime.ToString("o") +
                 "\",\"type\":\"event_msg\",\"payload\":{\"type\":\"" + type + "\"" + extra + "}}\n";
         }
 
         internal static void Run()
         {
+            // Distinct timestamps keep latest-session assertions independent of Windows clock resolution.
+            _eventTime = DateTime.UtcNow.AddSeconds(-1);
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             TokenUsageSnapshot value = Sample();
             Check(value.Total.Total == 1234567 && value.Total.CachedInput == 100000 &&

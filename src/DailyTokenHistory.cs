@@ -21,6 +21,8 @@ namespace CodexQuotaTray
     {
         public List<DailyTokenUsage> Days = new List<DailyTokenUsage>();
         public List<DailyTokenUsage> Weeks = new List<DailyTokenUsage>();
+        public const string UnknownModel = "未知模型";
+        public Dictionary<string, DailyTokenSnapshot> Models = new Dictionary<string, DailyTokenSnapshot>(StringComparer.Ordinal);
         public bool IsLoading, IsPartial;
         public int IndexedFiles, TotalFiles;
         public DateTime UpdatedAtUtc;
@@ -35,6 +37,10 @@ namespace CodexQuotaTray
                 "\r\n近 3 个月每周 Token（周一至周日，首尾按实际范围）\r\n" +
                 String.Join("\r\n", Weeks.Select(week => week.Date.ToString("yyyy-MM-dd") + "～" +
                     week.EndDate.ToString("yyyy-MM-dd") + ": " + TokenFormatting.Exact(week.Total)).ToArray()) +
+                (Models.Count == 0 ? "" : "\r\n按日志模型统计（今日 / 14 天 / 3 个月）\r\n" +
+                    String.Join("\r\n", Models.OrderByDescending(pair => pair.Value.ThreeMonthTotal).Select(pair =>
+                        pair.Key + ": " + TokenFormatting.Exact(pair.Value.Today) + " / " +
+                        TokenFormatting.Exact(pair.Value.Total) + " / " + TokenFormatting.Exact(pair.Value.ThreeMonthTotal)).ToArray())) +
                 (IsLoading ? "\r\n历史索引进行中" : "") + (IsPartial ? "\r\n部分记录不可用或缺少基线" : "");
         }
 
@@ -57,7 +63,7 @@ namespace CodexQuotaTray
     // Cache stores counters and timestamps only, never prompts or tool outputs.
     internal sealed class TokenHistoryCache
     {
-        public int Version = 3;
+        public int Version = 4;
         public string Home;
         public Dictionary<string, TokenHistoryFile> Files = new Dictionary<string, TokenHistoryFile>();
     }
@@ -65,6 +71,7 @@ namespace CodexQuotaTray
     {
         public long Offset, Length, WriteTicks;
         public TokenCounts Previous;
+        public string Model;
         public bool Partial;
         public long PartialUtcTicks;
         public List<TokenHistoryEvent> Events = new List<TokenHistoryEvent>();
@@ -72,6 +79,7 @@ namespace CodexQuotaTray
     internal sealed class TokenHistoryEvent
     {
         public string Key;
+        public string Model;
         public long UtcTicks;
         public long Input, CachedInput, Output, ReasoningOutput, Total;
         public int MissingFields;
@@ -88,7 +96,7 @@ namespace CodexQuotaTray
         public event Action<DailyTokenSnapshot> Changed;
 
         public DailyTokenHistory() : this(CodexLocator.ResolveCodexHome(), Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaTray", "token-history-v3.json")) { }
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaTray", "token-history-v4.json")) { }
 
         internal DailyTokenHistory(string home, string cachePath)
         {
@@ -100,7 +108,7 @@ namespace CodexQuotaTray
                 if (!String.IsNullOrEmpty(cachePath) && File.Exists(cachePath))
                 {
                     TokenHistoryCache loaded = _json.Deserialize<TokenHistoryCache>(File.ReadAllText(cachePath));
-                    if (loaded != null && loaded.Version == 3 && loaded.Files != null &&
+                    if (loaded != null && loaded.Version == 4 && loaded.Files != null &&
                         String.Equals(loaded.Home, home, StringComparison.OrdinalIgnoreCase) &&
                         loaded.Files.Values.All(file => file != null && file.Offset >= 0 && file.Length >= 0 && file.Events != null &&
                             file.Events.All(item => item != null && item.Key != null && item.UtcTicks >= 0 &&
@@ -210,7 +218,9 @@ namespace CodexQuotaTray
                         if (!oversized && line.Length + count <= 256 * 1024) line.Write(buffer, start, count);
                         else oversized = true;
                         if (newline < 0) break;
-                        if (!oversized) ParseLine(Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length), cached, cutoff);
+                        string text = Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length);
+                        if (!oversized) ParseLine(text, cached, cutoff);
+                        else if (text.IndexOf("\"turn_context\"", StringComparison.Ordinal) >= 0) cached.Model = null;
                         cached.Offset = position + newline + 1;
                         line.SetLength(0);
                         oversized = false;
@@ -224,11 +234,24 @@ namespace CodexQuotaTray
 
         private void ParseLine(string line, TokenHistoryFile file, DateTime cutoff)
         {
-            if (line.IndexOf("\"token_count\"", StringComparison.Ordinal) < 0) return;
+            bool context = line.IndexOf("\"turn_context\"", StringComparison.Ordinal) >= 0;
+            if (!context && line.IndexOf("\"token_count\"", StringComparison.Ordinal) < 0 &&
+                line.IndexOf("\"task_started\"", StringComparison.Ordinal) < 0) return;
             try
             {
                 var root = _json.DeserializeObject(line) as IDictionary<string, object>;
                 var payload = Get(root, "payload") as IDictionary<string, object>;
+                if (Convert.ToString(Get(root, "type")) == "turn_context")
+                {
+                    // A fresh context replaces the model, including missing fields: never carry an old guess forward.
+                    file.Model = NormalizeModel(Get(payload, "model"));
+                    return;
+                }
+                if (Convert.ToString(Get(root, "type")) == "event_msg" && Convert.ToString(Get(payload, "type")) == "task_started")
+                {
+                    file.Model = null;
+                    return;
+                }
                 if (Convert.ToString(Get(root, "type")) != "event_msg" || Convert.ToString(Get(payload, "type")) != "token_count") return;
                 DateTime timestamp;
                 if (!DateTime.TryParse(Convert.ToString(Get(root, "timestamp")), CultureInfo.InvariantCulture,
@@ -258,14 +281,14 @@ namespace CodexQuotaTray
                     ":" + total.CachedInput + ":" + total.ReasoningOutput;
                 file.Events.Add(new TokenHistoryEvent
                 {
-                    Key = key, UtcTicks = timestamp.Ticks, Total = delta.Total ?? 0,
+                    Key = key, Model = file.Model, UtcTicks = timestamp.Ticks, Total = delta.Total ?? 0,
                     Input = delta.Input ?? 0, CachedInput = delta.CachedInput ?? 0,
                     Output = delta.Output ?? 0, ReasoningOutput = delta.ReasoningOutput ?? 0,
                     MissingFields = (delta.Input.HasValue ? 0 : 1) | (delta.CachedInput.HasValue ? 0 : 2) |
                         (delta.Output.HasValue ? 0 : 4) | (delta.ReasoningOutput.HasValue ? 0 : 8)
                 });
             }
-            catch { MarkPartial(file, DateTime.UtcNow); }
+            catch { if (context) file.Model = null; MarkPartial(file, DateTime.UtcNow); }
         }
 
         private DailyTokenSnapshot Build(DateTime now)
@@ -274,12 +297,21 @@ namespace CodexQuotaTray
             DateTime today = now.ToLocalTime().Date;
             // The same timestamp + cumulative counters copied by forks/archives counts once.
             Dictionary<string, TokenHistoryEvent> unique = new Dictionary<string, TokenHistoryEvent>();
+            Dictionary<string, string> models = new Dictionary<string, string>();
+            HashSet<string> conflicts = new HashSet<string>();
             foreach (TokenHistoryFile file in _cache.Files.Values)
             {
                 result.IsPartial |= file.Partial && file.PartialUtcTicks >= DailyTokenSnapshot.RangeStart(today).ToUniversalTime().Ticks;
                 foreach (TokenHistoryEvent item in file.Events)
                 {
                     TokenHistoryEvent existing;
+                    string knownModel;
+                    models.TryGetValue(item.Key, out knownModel);
+                    if (!String.IsNullOrEmpty(item.Model) && !conflicts.Contains(item.Key))
+                    {
+                        if (knownModel != null && knownModel != item.Model) { models[item.Key] = null; conflicts.Add(item.Key); }
+                        else models[item.Key] = item.Model;
+                    }
                     // Prefer the conservative delta if a truncated copy has a different baseline.
                     if (!unique.TryGetValue(item.Key, out existing) || item.Total < existing.Total) unique[item.Key] = item;
                 }
@@ -287,10 +319,14 @@ namespace CodexQuotaTray
             foreach (TokenHistoryEvent item in unique.Values)
             {
                 DateTime date = new DateTime(item.UtcTicks, DateTimeKind.Utc).ToLocalTime().Date;
-                int index = (date - today.AddDays(-13)).Days;
-                if (index >= 0 && index < result.Days.Count) Add(result.Days[index], item);
-                DailyTokenUsage week = result.Weeks.Find(period => date >= period.Date && date <= period.EndDate);
-                if (week != null) Add(week, item);
+                if (date < DailyTokenSnapshot.RangeStart(today) || date > today) continue;
+                AddToPeriods(result, item, date, today);
+                string model;
+                models.TryGetValue(item.Key, out model);
+                model = model ?? DailyTokenSnapshot.UnknownModel;
+                DailyTokenSnapshot byModel;
+                if (!result.Models.TryGetValue(model, out byModel)) result.Models[model] = byModel = DailyTokenSnapshot.Empty(now);
+                AddToPeriods(byModel, item, date, today);
             }
             return result;
         }
@@ -300,6 +336,22 @@ namespace CodexQuotaTray
             target.Total += item.Total; target.Input += item.Input; target.CachedInput += item.CachedInput;
             target.Output += item.Output; target.ReasoningOutput += item.ReasoningOutput;
             target.MissingFields |= item.MissingFields;
+        }
+
+        private static void AddToPeriods(DailyTokenSnapshot target, TokenHistoryEvent item, DateTime date, DateTime today)
+        {
+            int index = (date - today.AddDays(-13)).Days;
+            if (index >= 0 && index < target.Days.Count) Add(target.Days[index], item);
+            DailyTokenUsage week = target.Weeks.Find(period => date >= period.Date && date <= period.EndDate);
+            if (week != null) Add(week, item);
+        }
+
+        private static string NormalizeModel(object value)
+        {
+            string model = value as string;
+            if (String.IsNullOrWhiteSpace(model)) return null;
+            model = model.Trim();
+            return model.Length <= 120 && !model.Any(Char.IsControl) ? model : null;
         }
 
         private void SaveCache()

@@ -118,7 +118,7 @@ namespace CodexQuotaTray.Tests
             Console.WriteLine("TOKEN_DASHBOARD_NORMAL_ZERO_LARGE=ok");
         }
 
-        internal static void Render(DailyTokenSnapshot daily, string path)
+        internal static void Render(DailyTokenSnapshot daily, string path, string model = null)
         {
             using (Form form = new Form())
             using (TokenDashboardControl dashboard = new TokenDashboardControl())
@@ -128,6 +128,7 @@ namespace CodexQuotaTray.Tests
                 form.Location = new Point(-10000, -10000);
                 form.Controls.Add(dashboard);
                 dashboard.UpdateDaily(daily);
+                dashboard.SelectModel(model);
                 dashboard.UpdateSession(TokenUsageTests.Sample());
                 form.Show();
                 Application.DoEvents();
