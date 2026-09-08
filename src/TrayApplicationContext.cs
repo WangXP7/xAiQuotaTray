@@ -21,6 +21,7 @@ namespace CodexQuotaTray
         private readonly QuotaPopupForm _popup;
         private readonly QuotaMonitor _monitor;
         private readonly CodexTaskMonitor _taskMonitor;
+        private readonly DailyTokenHistory _tokenHistory;
         private readonly Timer _freshnessTimer;
         private readonly Timer _rotationTimer;
         private readonly QuotaDisplayState _display = new QuotaDisplayState();
@@ -29,6 +30,7 @@ namespace CodexQuotaTray
         private Icon _currentIcon;
         private QuotaSnapshot _lastSnapshot;
         private TokenUsageSnapshot _lastTokenUsage;
+        private DailyTokenSnapshot _lastDailyTokens;
         private string _connectionStatus = "正在启动…";
         private bool _closing;
 
@@ -137,6 +139,16 @@ namespace CodexQuotaTray
                 });
             };
             _taskMonitor.Start();
+            _tokenHistory = new DailyTokenHistory();
+            _tokenHistory.Changed += delegate(DailyTokenSnapshot usage)
+            {
+                RunOnUi(delegate
+                {
+                    _lastDailyTokens = usage;
+                    _popup.UpdateDailyTokens(usage);
+                });
+            };
+            _tokenHistory.Start();
 
             _freshnessTimer = new Timer();
             _freshnessTimer.Interval = 60000;
@@ -345,7 +357,8 @@ namespace CodexQuotaTray
             try
             {
                 Clipboard.SetText(BuildWindowQuotaText(_lastSnapshot) + "\r\n" + _lastSnapshot.BuildSummary() +
-                    (_lastTokenUsage == null ? "" : "\r\n\r\n" + _lastTokenUsage.BuildSummary()));
+                    (_lastTokenUsage == null ? "" : "\r\n\r\n" + _lastTokenUsage.BuildSummary()) +
+                    (_lastDailyTokens == null ? "" : "\r\n\r\n" + _lastDailyTokens.BuildSummary()));
                 _notifyIcon.BalloonTipTitle = "已复制";
                 _notifyIcon.BalloonTipText = "额度摘要已复制到剪贴板。";
                 _notifyIcon.BalloonTipIcon = ToolTipIcon.Info;
@@ -395,7 +408,8 @@ namespace CodexQuotaTray
             MessageBox.Show(
                 "优先通过 Codex App Server 读取账户的 rateLimits；连接不可用时，只读取本机 Codex 会话中的额度缓存。\r\n\r\n" +
                 "任务区域读取本机 Codex 会话中的任务生命周期和公开执行事件；进度与剩余时间为动态估算，不是 Codex 服务端承诺。\r\n\r\n" +
-                "Pro 按周额度显示，不显示 5h；周额度归零时固定显示 GPT reserve。其它套餐保留原有额度轮换规则。Reserve 始终为黄字深底。\r\n\r\n" +
+                "托盘按 c6c5bb4 规则：优先显示实际存在的 5h，否则显示周额度；周额度耗尽优先处理，主额度耗尽且 Reserve 有余量时每 5 秒轮换。Reserve 始终为黄字深底。\r\n\r\n" +
+                "每日 Token 柱状图统计本机最近 7 天的日志增量，按本地日期归类并对分叉复制记录去重，不代表全账户账单。\r\n\r\n" +
                 "本工具不会读取、复制或保存 auth.json 中的登录令牌。",
                 "Codex 额度 · 数据来源",
                 MessageBoxButtons.OK,
@@ -450,6 +464,7 @@ namespace CodexQuotaTray
                 _notifyIcon.Visible = false;
                 _monitor.Dispose();
                 _taskMonitor.Dispose();
+                _tokenHistory.Dispose();
                 _popup.Close();
                 _notifyIcon.Dispose();
                 _menu.Dispose();

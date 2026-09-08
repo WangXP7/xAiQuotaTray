@@ -23,6 +23,7 @@ namespace CodexQuotaTray.Tests
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                if (args.Length > 0 && args[0] == "--daily-live") { DailyTokenTests.Live(); return 0; }
                 string previewPath = args.Length > 0
                     ? Path.GetFullPath(args[0])
                     : Path.GetFullPath("popup-preview.png");
@@ -41,6 +42,7 @@ namespace CodexQuotaTray.Tests
                 TestDisconnectedIconColors();
                 TestTaskMonitor();
                 TokenUsageTests.Run();
+                DailyTokenTests.Run(Path.GetDirectoryName(previewPath));
                 TestTaskPanelExpansion();
 
                 QuotaSnapshot snapshot = SessionLogQuotaProvider.ReadLatest();
@@ -496,6 +498,7 @@ namespace CodexQuotaTray.Tests
             {
                 form.UpdateSnapshot(snapshot);
                 form.UpdateTokenUsage(TokenUsageTests.Sample());
+                form.UpdateDailyTokens(DailyTokenTests.Sample());
                 form.UpdateTasks(new List<CodexTaskInfo>
                 {
                     new CodexTaskInfo

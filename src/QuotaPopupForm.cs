@@ -34,10 +34,7 @@ namespace CodexQuotaTray
         private readonly Label _extraTitle;
         private readonly Label _extraValue;
         private readonly Label _footer;
-        private readonly Label _tokenScope;
-        private readonly Label _tokenTotal;
-        private readonly Label _tokenInput;
-        private readonly Label _tokenOutput;
+        private readonly TokenDashboardControl _tokenDashboard;
         private readonly ToolTip _tokenTooltip = new ToolTip();
         private readonly Label _tasksTitle;
         private readonly Label _tasksCount;
@@ -85,19 +82,13 @@ namespace CodexQuotaTray
             _extraValue = MakeLabel("—", 106, 213, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
             _extraValue.AutoEllipsis = true;
             _footer = MakeLabel("等待数据", 18, 251, 330, 20, 8.5f, FontStyle.Regular, Color.FromArgb(120, 132, 148));
-            Label tokenTitle = MakeLabel("Token 统计", 18, 289, 105, 22, 10f, FontStyle.Bold, Color.White);
-            _tokenScope = MakeLabel("等待本机会话记录", 122, 289, 226, 22, 8f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
-            _tokenScope.TextAlign = ContentAlignment.MiddleRight;
-            _tokenTotal = MakeLabel("累计 -- · 最近请求 --", 18, 315, 330, 23, 10f, FontStyle.Bold, Color.FromArgb(225, 232, 242));
-            _tokenInput = MakeLabel("输入 -- · 其中缓存 --", 18, 342, 330, 21, 9f, FontStyle.Regular, Color.FromArgb(180, 188, 199));
-            _tokenOutput = MakeLabel("输出 -- · 其中推理 --", 18, 365, 330, 21, 9f, FontStyle.Regular, Color.FromArgb(180, 188, 199));
-            Label tokenNote = MakeLabel("会话口径，非账户余额；缓存/推理已包含在总数中", 18, 391, 330, 18, 8f, FontStyle.Regular, Color.FromArgb(120, 132, 148));
-            _tasksTitle = MakeLabel("正在执行的任务", 18, 424, 190, 22, 10f, FontStyle.Bold, Color.White);
-            _tasksCount = MakeLabel("0 个", 224, 424, 124, 22, 8.5f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
+            _tokenDashboard = new TokenDashboardControl { Location = new Point(14, 284) };
+            _tasksTitle = MakeLabel("正在执行的任务", 18, 608, 190, 22, 10f, FontStyle.Bold, Color.White);
+            _tasksCount = MakeLabel("0 个", 224, 608, 124, 22, 8.5f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
             _tasksCount.TextAlign = ContentAlignment.MiddleRight;
 
             _tasksPanel = new BufferedFlowLayoutPanel();
-            _tasksPanel.Location = new Point(14, 452);
+            _tasksPanel.Location = new Point(14, 636);
             _tasksPanel.Size = new Size(338, 216);
             _tasksPanel.AutoScroll = false;
             _tasksPanel.WrapContents = false;
@@ -112,7 +103,7 @@ namespace CodexQuotaTray
                 _reserveLabel, _reservePercent, _reserveTitle, _reserveValue,
                 _primaryTitle, _primaryValue,
                 _secondaryTitle, _secondaryValue, _extraTitle, _extraValue,
-                _footer, tokenTitle, _tokenScope, _tokenTotal, _tokenInput, _tokenOutput, tokenNote,
+                _footer, _tokenDashboard,
                 _tasksTitle, _tasksCount, _tasksPanel
             });
             UpdateTasks(new List<CodexTaskInfo>());
@@ -239,18 +230,10 @@ namespace CodexQuotaTray
 
         public void UpdateTokenUsage(TokenUsageSnapshot usage)
         {
-            if (usage == null) return;
-            _tokenScope.Text = "最近更新会话 · " + usage.ObservedAtUtc.ToLocalTime().ToString("MM-dd HH:mm:ss");
-            _tokenTotal.Text = "累计 " + TokenFormatting.Compact(usage.Total.Total) +
-                " · 最近请求 " + TokenFormatting.Compact(usage.Last == null ? null : usage.Last.Total);
-            _tokenInput.Text = "输入 " + TokenFormatting.Compact(usage.Total.Input) +
-                " · 其中缓存 " + TokenFormatting.Compact(usage.Total.CachedInput);
-            _tokenOutput.Text = "输出 " + TokenFormatting.Compact(usage.Total.Output) +
-                " · 其中推理 " + TokenFormatting.Compact(usage.Total.ReasoningOutput);
-            string exact = usage.BuildSummary();
-            foreach (Control label in new Control[] { _tokenScope, _tokenTotal, _tokenInput, _tokenOutput })
-                _tokenTooltip.SetToolTip(label, exact);
+            _tokenDashboard.UpdateSession(usage);
         }
+
+        public void UpdateDailyTokens(DailyTokenSnapshot usage) { _tokenDashboard.UpdateDaily(usage); }
 
         public void UpdateTasks(IList<CodexTaskInfo> tasks)
         {
@@ -351,7 +334,7 @@ namespace CodexQuotaTray
                 int shift = _weeklyOnlyLayout ? -31 : 0;
                 args.Graphics.DrawLine(separator, 18, 244 + shift, Width - 18, 244 + shift);
                 args.Graphics.DrawLine(separator, 18, 280 + shift, Width - 18, 280 + shift);
-                args.Graphics.DrawLine(separator, 18, 415 + shift, Width - 18, 415 + shift);
+                args.Graphics.DrawLine(separator, 18, 599 + shift, Width - 18, 599 + shift);
             }
         }
 

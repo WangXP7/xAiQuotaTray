@@ -54,16 +54,15 @@ namespace CodexQuotaTray
         public void Update(QuotaSnapshot snapshot)
         {
             if (snapshot == null) return;
-            bool acceptPlan = !snapshot.IsFallback || String.IsNullOrEmpty(_planType);
-            if (acceptPlan && !String.IsNullOrEmpty(_planType) && !String.IsNullOrEmpty(snapshot.PlanType) &&
+            if (!String.IsNullOrEmpty(_planType) && !String.IsNullOrEmpty(snapshot.PlanType) &&
                 !String.Equals(_planType, snapshot.PlanType, StringComparison.OrdinalIgnoreCase))
             {
                 FiveHour = Week = Reserve = _other = null;
                 _rotationKey = null;
             }
-            if (acceptPlan && !String.IsNullOrEmpty(snapshot.PlanType)) _planType = snapshot.PlanType;
+            if (!String.IsNullOrEmpty(snapshot.PlanType)) _planType = snapshot.PlanType;
 
-            FiveHour = WeeklyOnlyPlan ? null : UpdateWindow(FiveHour, "5h", snapshot.FiveHourWindow, snapshot);
+            FiveHour = UpdateWindow(FiveHour, "5h", snapshot.FiveHourWindow, snapshot);
             Week = UpdateWindow(Week, "1w", snapshot.OneWeekWindow, snapshot);
             QuotaBucketInfo reserve = snapshot.ReserveBucket;
             if (reserve != null && (reserve.DisplayRemainingPercent.HasValue || reserve.IsUnlimited))
@@ -86,11 +85,6 @@ namespace CodexQuotaTray
         public QuotaDisplayValue Select(DateTime now)
         {
             QuotaDisplayValue main = MainValue;
-            if (WeeklyOnlyPlan)
-            {
-                // Pro uses weekly allowance only; reserve is a fixed fallback, never a rotating slot.
-                return main.Remaining == 0 && Reserve != null ? Reserve : main;
-            }
             bool rotate = main.Remaining == 0 && Reserve != null &&
                 (Reserve.Remaining > 0 || Reserve.Unlimited);
             string key = main.Label + (rotate ? ":reserve" : ":fixed");
@@ -108,7 +102,6 @@ namespace CodexQuotaTray
         {
             get
             {
-                if (WeeklyOnlyPlan) return Week ?? new QuotaDisplayValue { Label = "1w" };
                 // A depleted week blocks the main allowance even after the 5h reset.
                 if (Week != null && Week.Remaining == 0) return Week;
                 if (FiveHour != null) return FiveHour;
@@ -119,7 +112,7 @@ namespace CodexQuotaTray
 
         public string Summary(DateTime now, bool disconnected)
         {
-            return (WeeklyOnlyPlan ? String.Empty : Describe("5h", FiveHour, now, disconnected) + " · ") +
+            return Describe("5h", FiveHour, now, disconnected) + " · " +
                 Describe("1w", Week, now, disconnected) + " · " +
                 Describe("Reserve", Reserve, now, disconnected);
         }
