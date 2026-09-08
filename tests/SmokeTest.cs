@@ -64,8 +64,12 @@ namespace CodexQuotaTray.Tests
                 RenderPopup(snapshot, previewPath);
                 RenderPopup(QuotaDisplayTests.Snapshot(100, 52, 54, DateTime.UtcNow),
                     Path.Combine(Path.GetDirectoryName(previewPath), "three-quotas-preview.png"));
-                QuotaSnapshot proPreview = QuotaDisplayTests.Snapshot(100, 68, 54, DateTime.UtcNow);
+                QuotaSnapshot proPreview = QuotaDisplayTests.Snapshot(null, 68, 54, DateTime.UtcNow);
                 proPreview.PlanType = "pro";
+                proPreview.AdditionalBuckets.Add(new QuotaBucketInfo { LimitId = "codex_bengalfox",
+                    LimitName = "GPT-5.3-Codex-Spark",
+                    Primary = new QuotaWindowInfo { UsedPercent = 0, WindowMinutes = 300, ResetsAtUnix = 1900000300 },
+                    Secondary = new QuotaWindowInfo { UsedPercent = 18, WindowMinutes = 10080, ResetsAtUnix = 1900010080 } });
                 RenderPopup(proPreview, Path.Combine(Path.GetDirectoryName(previewPath), "pro-quotas-preview.png"));
                 RenderIconPreview(iconPreviewPath);
                 Console.WriteLine("PREVIEW=" + previewPath);
@@ -97,7 +101,7 @@ namespace CodexQuotaTray.Tests
             JavaScriptSerializer serializer = new JavaScriptSerializer();
             IDictionary<string, object> result = serializer.DeserializeObject(json) as IDictionary<string, object>;
             QuotaSnapshot snapshot = QuotaJsonParser.ParseAppServerResult(result, DateTime.UtcNow);
-            if (snapshot == null || snapshot.DisplayRemainingPercent != 60 ||
+            if (snapshot == null || snapshot.DisplayRemainingPercent != 95 ||
                 snapshot.Primary == null || snapshot.Primary.WindowMinutes != 300 ||
                 snapshot.ResetCreditCount != 1 || snapshot.AdditionalBuckets == null ||
                 snapshot.AdditionalBuckets.Count != 1 ||
@@ -424,6 +428,9 @@ namespace CodexQuotaTray.Tests
                 }
 
                 form.UpdateTasks(tasks);
+                form.Location = new Point(-10000, -10000);
+                form.Show();
+                Application.DoEvents();
                 FlowLayoutPanel taskPanel = null;
                 foreach (Control control in form.Controls)
                 {
@@ -443,6 +450,17 @@ namespace CodexQuotaTray.Tests
                     throw new InvalidOperationException(
                         "Task area did not expand cleanly without a scrollbar.");
                 }
+                foreach (Control row in taskPanel.Controls)
+                    if (row.Right > taskPanel.ClientSize.Width || row.Bottom > taskPanel.ClientSize.Height)
+                        throw new Exception("A task row is clipped in the two-column layout.");
+                QuotaSnapshot pro = QuotaDisplayTests.Snapshot(null, 72, 100, DateTime.UtcNow);
+                pro.PlanType = "pro";
+                form.UpdateSnapshot(pro);
+                int headlineCount = 0;
+                foreach (Control control in form.Controls)
+                    if (control.Visible && (control.Text == "5h 通用" || control.Text == "1w 通用" || control.Text == "GPT reserve")) headlineCount++;
+                if (headlineCount != 3) throw new Exception("The detail card must always show all three common quota labels.");
+                form.Hide();
             }
 
             Console.WriteLine("TASK_PANEL_NO_SCROLL=ok");

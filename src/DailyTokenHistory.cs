@@ -12,6 +12,7 @@ namespace CodexQuotaTray
     internal sealed class DailyTokenUsage
     {
         public DateTime Date;
+        public DateTime EndDate;
         public long Input, CachedInput, Output, ReasoningOutput, Total;
         public int MissingFields;
     }
@@ -19,24 +20,44 @@ namespace CodexQuotaTray
     internal sealed class DailyTokenSnapshot
     {
         public List<DailyTokenUsage> Days = new List<DailyTokenUsage>();
+        public List<DailyTokenUsage> Weeks = new List<DailyTokenUsage>();
         public bool IsLoading, IsPartial;
         public int IndexedFiles, TotalFiles;
         public DateTime UpdatedAtUtc;
         public long Total { get { return Days.Sum(day => day.Total); } }
+        public long ThreeMonthTotal { get { return Weeks.Sum(week => week.Total); } }
         public long Today { get { return Days.Count == 0 ? 0 : Days[Days.Count - 1].Total; } }
         public string BuildSummary()
         {
-            return "本机最近 7 天 Token（按请求记录时间，非账户账单）\r\n" +
+            return "本机近 14 天每日 Token（按请求记录时间，非账户账单）\r\n" +
                 String.Join("\r\n", Days.Select(day => day.Date.ToString("yyyy-MM-dd") + ": " +
                     TokenFormatting.Exact(day.Total)).ToArray()) +
+                "\r\n近 3 个月每周 Token（周一至周日，首尾按实际范围）\r\n" +
+                String.Join("\r\n", Weeks.Select(week => week.Date.ToString("yyyy-MM-dd") + "～" +
+                    week.EndDate.ToString("yyyy-MM-dd") + ": " + TokenFormatting.Exact(week.Total)).ToArray()) +
                 (IsLoading ? "\r\n历史索引进行中" : "") + (IsPartial ? "\r\n部分记录不可用或缺少基线" : "");
+        }
+
+        public static DateTime RangeStart(DateTime today) { return today.Date.AddMonths(-3).AddDays(1); }
+        public static DailyTokenSnapshot Empty(DateTime now)
+        {
+            DailyTokenSnapshot result = new DailyTokenSnapshot { UpdatedAtUtc = now };
+            DateTime today = now.ToLocalTime().Date;
+            for (int index = 13; index >= 0; index--)
+                result.Days.Add(new DailyTokenUsage { Date = today.AddDays(-index), EndDate = today.AddDays(-index) });
+            DateTime start = RangeStart(today);
+            DateTime monday = start.AddDays(-((int)start.DayOfWeek + 6) % 7);
+            for (DateTime week = monday; week <= today; week = week.AddDays(7))
+                result.Weeks.Add(new DailyTokenUsage { Date = week < start ? start : week,
+                    EndDate = week.AddDays(6) > today ? today : week.AddDays(6) });
+            return result;
         }
     }
 
     // Cache stores counters and timestamps only, never prompts or tool outputs.
     internal sealed class TokenHistoryCache
     {
-        public int Version = 2;
+        public int Version = 3;
         public string Home;
         public Dictionary<string, TokenHistoryFile> Files = new Dictionary<string, TokenHistoryFile>();
     }
@@ -67,7 +88,7 @@ namespace CodexQuotaTray
         public event Action<DailyTokenSnapshot> Changed;
 
         public DailyTokenHistory() : this(CodexLocator.ResolveCodexHome(), Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaTray", "token-history-v2.json")) { }
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaTray", "token-history-v3.json")) { }
 
         internal DailyTokenHistory(string home, string cachePath)
         {
@@ -79,7 +100,7 @@ namespace CodexQuotaTray
                 if (!String.IsNullOrEmpty(cachePath) && File.Exists(cachePath))
                 {
                     TokenHistoryCache loaded = _json.Deserialize<TokenHistoryCache>(File.ReadAllText(cachePath));
-                    if (loaded != null && loaded.Version == 2 && loaded.Files != null &&
+                    if (loaded != null && loaded.Version == 3 && loaded.Files != null &&
                         String.Equals(loaded.Home, home, StringComparison.OrdinalIgnoreCase) &&
                         loaded.Files.Values.All(file => file != null && file.Offset >= 0 && file.Length >= 0 && file.Events != null &&
                             file.Events.All(item => item != null && item.Key != null && item.UtcTicks >= 0 &&
@@ -123,7 +144,7 @@ namespace CodexQuotaTray
                 catch { failed = true; }
             }
             files = files.OrderByDescending(file => file.LastWriteTimeUtc).ToList();
-            DateTime cutoff = now.ToLocalTime().Date.AddDays(-6);
+            DateTime cutoff = DailyTokenSnapshot.RangeStart(now.ToLocalTime().Date);
             foreach (TokenHistoryFile cached in _cache.Files.Values)
             {
                 cached.Events.RemoveAll(item => new DateTime(item.UtcTicks, DateTimeKind.Utc).ToLocalTime().Date < cutoff);
@@ -249,14 +270,13 @@ namespace CodexQuotaTray
 
         private DailyTokenSnapshot Build(DateTime now)
         {
-            DailyTokenSnapshot result = new DailyTokenSnapshot { UpdatedAtUtc = now };
+            DailyTokenSnapshot result = DailyTokenSnapshot.Empty(now);
             DateTime today = now.ToLocalTime().Date;
-            for (int index = 6; index >= 0; index--) result.Days.Add(new DailyTokenUsage { Date = today.AddDays(-index) });
             // The same timestamp + cumulative counters copied by forks/archives counts once.
             Dictionary<string, TokenHistoryEvent> unique = new Dictionary<string, TokenHistoryEvent>();
             foreach (TokenHistoryFile file in _cache.Files.Values)
             {
-                result.IsPartial |= file.Partial && file.PartialUtcTicks >= today.AddDays(-6).ToUniversalTime().Ticks;
+                result.IsPartial |= file.Partial && file.PartialUtcTicks >= DailyTokenSnapshot.RangeStart(today).ToUniversalTime().Ticks;
                 foreach (TokenHistoryEvent item in file.Events)
                 {
                     TokenHistoryEvent existing;
@@ -267,14 +287,19 @@ namespace CodexQuotaTray
             foreach (TokenHistoryEvent item in unique.Values)
             {
                 DateTime date = new DateTime(item.UtcTicks, DateTimeKind.Utc).ToLocalTime().Date;
-                int index = (date - today.AddDays(-6)).Days;
-                if (index < 0 || index >= result.Days.Count) continue;
-                DailyTokenUsage day = result.Days[index];
-                day.Total += item.Total; day.Input += item.Input; day.CachedInput += item.CachedInput;
-                day.Output += item.Output; day.ReasoningOutput += item.ReasoningOutput;
-                day.MissingFields |= item.MissingFields;
+                int index = (date - today.AddDays(-13)).Days;
+                if (index >= 0 && index < result.Days.Count) Add(result.Days[index], item);
+                DailyTokenUsage week = result.Weeks.Find(period => date >= period.Date && date <= period.EndDate);
+                if (week != null) Add(week, item);
             }
             return result;
+        }
+
+        private static void Add(DailyTokenUsage target, TokenHistoryEvent item)
+        {
+            target.Total += item.Total; target.Input += item.Input; target.CachedInput += item.CachedInput;
+            target.Output += item.Output; target.ReasoningOutput += item.ReasoningOutput;
+            target.MissingFields |= item.MissingFields;
         }
 
         private void SaveCache()

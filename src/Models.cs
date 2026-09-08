@@ -5,6 +5,26 @@ using System.Text;
 
 namespace CodexQuotaTray
 {
+    internal static class QuotaIdentity
+    {
+        public static bool IsSpark(string id, string name)
+        {
+            return String.Equals(id, "codex_bengalfox", StringComparison.OrdinalIgnoreCase) ||
+                (name ?? String.Empty).IndexOf("spark", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                (id ?? String.Empty).IndexOf("spark", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+        public static bool IsReserve(string id, string name)
+        {
+            return String.Equals(id, "base_model_inference", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(name, "gpt-reserve", StringComparison.OrdinalIgnoreCase);
+        }
+        public static bool IsGeneral(string id, string name)
+        {
+            return !IsSpark(id, name) && !IsReserve(id, name) &&
+                (String.IsNullOrEmpty(id) || String.Equals(id, "codex", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     internal sealed class QuotaWindowInfo
     {
         public int UsedPercent { get; set; }
@@ -61,9 +81,14 @@ namespace CodexQuotaTray
         {
             get
             {
-                return String.Equals(LimitId, "base_model_inference", StringComparison.OrdinalIgnoreCase) ||
-                    String.Equals(LimitName, "gpt-reserve", StringComparison.OrdinalIgnoreCase);
+                return QuotaIdentity.IsReserve(LimitId, LimitName);
             }
+        }
+        public bool IsSpark { get { return QuotaIdentity.IsSpark(LimitId, LimitName); } }
+        public QuotaWindowInfo FindWindow(long minutes)
+        {
+            return Primary != null && Primary.WindowMinutes == minutes ? Primary :
+                (Secondary != null && Secondary.WindowMinutes == minutes ? Secondary : null);
         }
 
         public string DisplayName
@@ -139,6 +164,7 @@ namespace CodexQuotaTray
         public DateTime FetchedAtUtc { get; set; }
         public string SourceName { get; set; }
         public bool IsFallback { get; set; }
+        public bool IsGeneralQuota { get { return QuotaIdentity.IsGeneral(LimitId, LimitName); } }
 
         public QuotaWindowInfo FiveHourWindow
         {
@@ -154,9 +180,22 @@ namespace CodexQuotaTray
         {
             get
             {
+                if (QuotaIdentity.IsReserve(LimitId, LimitName)) return QuotaBucketInfo.FromSnapshot(this);
                 if (AdditionalBuckets != null)
                     foreach (QuotaBucketInfo bucket in AdditionalBuckets)
                         if (bucket.IsReserve) return bucket;
+                return null;
+            }
+        }
+
+        public QuotaBucketInfo SparkBucket
+        {
+            get
+            {
+                if (QuotaIdentity.IsSpark(LimitId, LimitName)) return QuotaBucketInfo.FromSnapshot(this);
+                if (AdditionalBuckets != null)
+                    foreach (QuotaBucketInfo bucket in AdditionalBuckets)
+                        if (bucket.IsSpark) return bucket;
                 return null;
             }
         }
@@ -165,6 +204,7 @@ namespace CodexQuotaTray
         {
             get
             {
+                if (!IsGeneralQuota) return null;
                 List<int> values = new List<int>();
                 if (Primary != null)
                 {
@@ -200,7 +240,7 @@ namespace CodexQuotaTray
         {
             get
             {
-                return !DisplayRemainingPercent.HasValue && CreditsUnlimited;
+                return IsGeneralQuota && !DisplayRemainingPercent.HasValue && CreditsUnlimited;
             }
         }
 
@@ -212,6 +252,7 @@ namespace CodexQuotaTray
 
         private QuotaWindowInfo FindWindow(long minutes)
         {
+            if (!IsGeneralQuota) return null;
             if (Primary != null && Primary.WindowMinutes == minutes)
             {
                 return Primary;

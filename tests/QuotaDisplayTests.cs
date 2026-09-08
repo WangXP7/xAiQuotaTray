@@ -25,6 +25,7 @@ namespace CodexQuotaTray.Tests
             TestRecoveryAndCache(now);
             TestC6Plans(now);
             TestReserveParsing(now);
+            SparkIsolationTests.Run(now);
             TestAlerts(now);
             TestReserveColors();
             RenderRotationPreview(Path.Combine(directory, "reserve-rotation-preview.png"), now);
@@ -100,7 +101,7 @@ namespace CodexQuotaTray.Tests
                 new JavaScriptSerializer().DeserializeObject(json) as IDictionary<string, object>, now);
             QuotaDisplayState state = new QuotaDisplayState();
             state.Update(snapshot);
-            if (state.FiveHour.Remaining != 0 || state.Week.Remaining != 52 || state.Reserve.Remaining != 54)
+            if (state.FiveHour != null || state.Week.Remaining != 52 || state.Reserve.Remaining != 54)
                 throw new Exception("Reserve was confused with another weekly bucket.");
             Console.WriteLine("RESERVE_BUCKET_PARSING=ok");
         }

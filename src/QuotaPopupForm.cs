@@ -25,12 +25,10 @@ namespace CodexQuotaTray
         private readonly Label _oneWeekPercent;
         private readonly Label _reserveLabel;
         private readonly Label _reservePercent;
-        private readonly Label _primaryTitle;
         private readonly Label _primaryValue;
-        private readonly Label _secondaryTitle;
         private readonly Label _secondaryValue;
-        private readonly Label _reserveTitle;
         private readonly Label _reserveValue;
+        private readonly Label _sparkTitle, _sparkValue, _sparkWeekTitle, _sparkWeekValue;
         private readonly Label _extraTitle;
         private readonly Label _extraValue;
         private readonly Label _footer;
@@ -41,8 +39,6 @@ namespace CodexQuotaTray
         private readonly FlowLayoutPanel _tasksPanel;
         private readonly QuotaDisplayState _localDisplay = new QuotaDisplayState();
         private DateTime _ignoreDeactivateUntilUtc;
-        private bool _weeklyOnlyLayout;
-        private int _taskCount;
 
         public bool Pinned { get; private set; }
 
@@ -56,55 +52,50 @@ namespace CodexQuotaTray
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
             Text = "Codex 额度";
-            ClientSize = new Size(366, 520);
+            ClientSize = new Size(720, 700);
             MinimumSize = ClientSize;
             MaximumSize = ClientSize;
             KeyPreview = true;
             DoubleBuffered = true;
 
-            _title = MakeLabel("Codex 额度", 18, 14, 180, 24, 12f, FontStyle.Bold, Color.White);
-            _plan = MakeLabel("", 228, 17, 120, 21, 9f, FontStyle.Regular, Color.FromArgb(148, 159, 173));
+            _title = MakeLabel("Codex 额度", 18, 14, 300, 26, 13f, FontStyle.Bold, Color.White);
+            _plan = MakeLabel("", 570, 17, 132, 22, 9f, FontStyle.Regular, Color.FromArgb(148, 159, 173));
             _plan.TextAlign = ContentAlignment.MiddleRight;
-            _fiveHourLabel = MakeLabel("5h 额度", 18, 43, 105, 18, 8.5f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
-            _oneWeekLabel = MakeLabel("1w 额度", 130, 43, 105, 18, 8.5f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
-            _reserveLabel = MakeLabel("GPT reserve", 242, 43, 110, 18, 8.5f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
-            _fiveHourPercent = MakeLabel("--", 17, 58, 106, 46, 24f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
-            _oneWeekPercent = MakeLabel("--", 129, 58, 106, 46, 24f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
-            _reservePercent = MakeLabel("--", 241, 58, 110, 46, 24f, FontStyle.Bold, IconRenderer.ReserveForeground);
-
-            _primaryTitle = MakeLabel("5h 额度", 18, 120, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
-            _primaryValue = MakeLabel("—", 106, 120, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
-            _secondaryTitle = MakeLabel("1w 额度", 18, 151, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
-            _secondaryValue = MakeLabel("—", 106, 151, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
-            _reserveTitle = MakeLabel("Reserve", 18, 182, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
-            _reserveValue = MakeLabel("未返回", 106, 182, 242, 24, 10f, FontStyle.Regular, IconRenderer.ReserveForeground);
-            _extraTitle = MakeLabel("Credits", 18, 213, 84, 24, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
-            _extraValue = MakeLabel("—", 106, 213, 242, 24, 10f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
+            _fiveHourLabel = MakeLabel("5h 通用", 18, 45, 214, 20, 9f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
+            _oneWeekLabel = MakeLabel("1w 通用", 254, 45, 214, 20, 9f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
+            _reserveLabel = MakeLabel("GPT reserve", 490, 45, 214, 20, 9f, FontStyle.Bold, Color.FromArgb(148, 159, 173));
+            _fiveHourPercent = MakeLabel("--", 17, 64, 216, 50, 30f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
+            _oneWeekPercent = MakeLabel("--", 253, 64, 216, 50, 30f, FontStyle.Bold, Color.FromArgb(105, 113, 125));
+            _reservePercent = MakeLabel("--", 489, 64, 216, 50, 30f, FontStyle.Bold, IconRenderer.ReserveForeground);
+            _primaryValue = MakeLabel("未返回", 18, 115, 216, 22, 9f, FontStyle.Regular, Color.FromArgb(180, 188, 199));
+            _secondaryValue = MakeLabel("未返回", 254, 115, 216, 22, 9f, FontStyle.Regular, Color.FromArgb(180, 188, 199));
+            _reserveValue = MakeLabel("未返回", 490, 115, 216, 22, 9f, FontStyle.Regular, IconRenderer.ReserveForeground);
+            _sparkTitle = MakeLabel("Spark 5h · 独立", 18, 152, 152, 23, 9f, FontStyle.Bold, Color.FromArgb(118, 177, 250));
+            _sparkValue = MakeLabel("未返回", 176, 152, 526, 23, 9f, FontStyle.Regular, Color.FromArgb(180, 204, 235));
+            _sparkWeekTitle = MakeLabel("Spark 1w · 独立", 18, 177, 152, 23, 9f, FontStyle.Bold, Color.FromArgb(118, 177, 250));
+            _sparkWeekValue = MakeLabel("未返回", 176, 177, 526, 23, 9f, FontStyle.Regular, Color.FromArgb(180, 204, 235));
+            _extraTitle = MakeLabel("Credits", 18, 202, 152, 23, 9f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
+            _extraValue = MakeLabel("—", 176, 202, 526, 23, 9f, FontStyle.Regular, Color.FromArgb(232, 235, 240));
             _extraValue.AutoEllipsis = true;
-            _footer = MakeLabel("等待数据", 18, 251, 330, 20, 8.5f, FontStyle.Regular, Color.FromArgb(120, 132, 148));
-            _tokenDashboard = new TokenDashboardControl { Location = new Point(14, 284) };
-            _tasksTitle = MakeLabel("正在执行的任务", 18, 608, 190, 22, 10f, FontStyle.Bold, Color.White);
-            _tasksCount = MakeLabel("0 个", 224, 608, 124, 22, 8.5f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
+            _footer = MakeLabel("等待数据", 18, 233, 684, 20, 8.5f, FontStyle.Regular, Color.FromArgb(120, 132, 148));
+            _tokenDashboard = new TokenDashboardControl { Location = new Point(14, 264) };
+            _tasksTitle = MakeLabel("正在执行的任务", 18, 718, 400, 22, 10f, FontStyle.Bold, Color.White);
+            _tasksCount = MakeLabel("0 个", 578, 718, 124, 22, 8.5f, FontStyle.Regular, Color.FromArgb(139, 150, 165));
             _tasksCount.TextAlign = ContentAlignment.MiddleRight;
-
             _tasksPanel = new BufferedFlowLayoutPanel();
-            _tasksPanel.Location = new Point(14, 636);
-            _tasksPanel.Size = new Size(338, 216);
+            _tasksPanel.Location = new Point(14, 746);
+            _tasksPanel.Size = new Size(692, 216);
             _tasksPanel.AutoScroll = false;
-            _tasksPanel.WrapContents = false;
-            _tasksPanel.FlowDirection = FlowDirection.TopDown;
+            _tasksPanel.WrapContents = true;
+            _tasksPanel.FlowDirection = FlowDirection.LeftToRight;
             _tasksPanel.BackColor = Color.FromArgb(31, 35, 41);
             _tasksPanel.Padding = new Padding(4);
-
             Controls.AddRange(new Control[]
             {
-                _title, _plan, _fiveHourLabel, _oneWeekLabel,
-                _fiveHourPercent, _oneWeekPercent,
-                _reserveLabel, _reservePercent, _reserveTitle, _reserveValue,
-                _primaryTitle, _primaryValue,
-                _secondaryTitle, _secondaryValue, _extraTitle, _extraValue,
-                _footer, _tokenDashboard,
-                _tasksTitle, _tasksCount, _tasksPanel
+                _title, _plan, _fiveHourLabel, _oneWeekLabel, _fiveHourPercent, _oneWeekPercent,
+                _reserveLabel, _reservePercent, _primaryValue, _secondaryValue, _reserveValue,
+                _sparkTitle, _sparkValue, _sparkWeekTitle, _sparkWeekValue, _extraTitle, _extraValue,
+                _footer, _tokenDashboard, _tasksTitle, _tasksCount, _tasksPanel
             });
             UpdateTasks(new List<CodexTaskInfo>());
 
@@ -160,23 +151,24 @@ namespace CodexQuotaTray
             }
 
             DateTime now = DateTime.UtcNow;
-            SetQuotaLayout(display.WeeklyOnlyPlan);
             SetHeadlineWindow(_fiveHourPercent, display.FiveHour, false);
             SetHeadlineWindow(_oneWeekPercent, display.Week, false);
             SetHeadlineWindow(_reservePercent, display.Reserve, true);
-            _fiveHourLabel.Text = "5h" + CacheSuffix(display.FiveHour, now, disconnected);
-            _oneWeekLabel.Text = "1w" + CacheSuffix(display.Week, now, disconnected);
-            _reserveLabel.Text = "GPT reserve";
+            _fiveHourLabel.Text = "5h 通用" + CacheSuffix(display.FiveHour, now, disconnected);
+            _oneWeekLabel.Text = "1w 通用" + CacheSuffix(display.Week, now, disconnected);
+            _reserveLabel.Text = "GPT reserve" + CacheSuffix(display.Reserve, now, disconnected);
             _plan.Text = String.IsNullOrEmpty(display.PlanType)
                 ? String.Empty
                 : QuotaFormatting.FormatPlan(display.PlanType);
 
-            SetWindowRow(_primaryTitle, _primaryValue, display.FiveHour, "5h", now, disconnected);
-            SetWindowRow(_secondaryTitle, _secondaryValue, display.Week, "1w", now, disconnected);
-            SetWindowRow(_reserveTitle, _reserveValue, display.Reserve, "Reserve", now, disconnected);
+            _primaryValue.Text = ResetText(display.FiveHour);
+            _secondaryValue.Text = ResetText(display.Week);
+            _reserveValue.Text = ResetText(display.Reserve);
+            SetWindowRow(_sparkTitle, _sparkValue, display.SparkFiveHour, "Spark 5h · 独立", now, disconnected);
+            SetWindowRow(_sparkWeekTitle, _sparkWeekValue, display.SparkWeek, "Spark 1w · 独立", now, disconnected);
 
             if (snapshot.AdditionalBuckets != null && snapshot.AdditionalBuckets.Exists(
-                delegate(QuotaBucketInfo bucket) { return !bucket.IsReserve; }))
+                delegate(QuotaBucketInfo bucket) { return !bucket.IsReserve && !bucket.IsSpark; }))
             {
                 _extraTitle.Text = "其它额度";
                 _extraValue.Text = FormatAdditionalBuckets(snapshot);
@@ -205,27 +197,10 @@ namespace CodexQuotaTray
             Invalidate();
         }
 
-        private void SetQuotaLayout(bool weeklyOnly)
+        private static string ResetText(QuotaDisplayValue value)
         {
-            if (_weeklyOnlyLayout == weeklyOnly) return;
-            SuspendLayout();
-            int shift = weeklyOnly ? -31 : 31;
-            foreach (Control control in Controls)
-            {
-                if (control != _primaryTitle && control != _primaryValue && control.Top >= 120)
-                    control.Top += shift;
-            }
-            _weeklyOnlyLayout = weeklyOnly;
-            _fiveHourLabel.Visible = _fiveHourPercent.Visible = !weeklyOnly;
-            _primaryTitle.Visible = _primaryValue.Visible = !weeklyOnly;
-            _oneWeekLabel.Left = weeklyOnly ? 18 : 130;
-            _oneWeekPercent.Left = weeklyOnly ? 17 : 129;
-            _oneWeekPercent.Width = weeklyOnly ? 162 : 106;
-            _reserveLabel.Left = weeklyOnly ? 188 : 242;
-            _reservePercent.Left = weeklyOnly ? 187 : 241;
-            _reservePercent.Width = weeklyOnly ? 162 : 110;
-            ResizeTaskArea(_taskCount);
-            ResumeLayout();
+            if (value == null) return "窗口未返回";
+            return value.ResetLocalTime.HasValue ? QuotaFormatting.FormatReset(value.ResetLocalTime) : "重置时间未返回";
         }
 
         public void UpdateTokenUsage(TokenUsageSnapshot usage)
@@ -247,7 +222,6 @@ namespace CodexQuotaTray
             }
 
             int count = tasks == null ? 0 : tasks.Count;
-            _taskCount = count;
             ResizeTaskArea(count);
             _tasksCount.Text = count <= 1
                 ? count.ToString() + " 个"
@@ -257,7 +231,7 @@ namespace CodexQuotaTray
             {
                 Label empty = MakeLabel(
                     "当前没有正在执行的任务",
-                    0, 0, 310, _tasksPanel.Height - 8, 9f, FontStyle.Regular,
+                    0, 0, _tasksPanel.Width - 8, _tasksPanel.Height - 8, 9f, FontStyle.Regular,
                     Color.FromArgb(120, 132, 148));
                 empty.TextAlign = ContentAlignment.MiddleCenter;
                 empty.Margin = new Padding(0);
@@ -279,13 +253,13 @@ namespace CodexQuotaTray
         {
             int oldRight = Right;
             int oldBottom = Bottom;
-            int panelHeight = taskCount <= 0 ? 112 : 8 + (taskCount * 128);
+            int panelHeight = taskCount <= 0 ? 80 : 8 + (((taskCount + 1) / 2) * 128);
             int targetHeight = _tasksPanel.Top + panelHeight + 18;
 
             MinimumSize = Size.Empty;
             MaximumSize = Size.Empty;
             _tasksPanel.Height = panelHeight;
-            ClientSize = new Size(366, targetHeight);
+            ClientSize = new Size(720, targetHeight);
             MinimumSize = ClientSize;
             MaximumSize = ClientSize;
 
@@ -304,7 +278,7 @@ namespace CodexQuotaTray
             _ignoreDeactivateUntilUtc = DateTime.UtcNow.AddSeconds(1);
             Screen screen = Screen.FromPoint(Cursor.Position);
             Rectangle area = screen.WorkingArea;
-            Location = new Point(area.Right - Width - 12, area.Bottom - Height - 12);
+            Location = new Point(Math.Max(area.Left, area.Right - Width - 12), Math.Max(area.Top, area.Bottom - Height - 12));
             if (!Visible)
             {
                 Show();
@@ -324,47 +298,42 @@ namespace CodexQuotaTray
             using (Pen separator = new Pen(Color.FromArgb(45, 255, 255, 255)))
             {
                 args.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
-                args.Graphics.DrawLine(separator, 18, 110, Width - 18, 110);
-                if (_weeklyOnlyLayout) args.Graphics.DrawLine(separator, 178, 48, 178, 101);
-                else
-                {
-                    args.Graphics.DrawLine(separator, 121, 48, 121, 101);
-                    args.Graphics.DrawLine(separator, 233, 48, 233, 101);
-                }
-                int shift = _weeklyOnlyLayout ? -31 : 0;
-                args.Graphics.DrawLine(separator, 18, 244 + shift, Width - 18, 244 + shift);
-                args.Graphics.DrawLine(separator, 18, 280 + shift, Width - 18, 280 + shift);
-                args.Graphics.DrawLine(separator, 18, 599 + shift, Width - 18, 599 + shift);
+                args.Graphics.DrawLine(separator, 240, 46, 240, 136);
+                args.Graphics.DrawLine(separator, 476, 46, 476, 136);
+                args.Graphics.DrawLine(separator, 18, 144, Width - 18, 144);
+                args.Graphics.DrawLine(separator, 18, 227, Width - 18, 227);
+                args.Graphics.DrawLine(separator, 18, 258, Width - 18, 258);
+                args.Graphics.DrawLine(separator, 18, 711, Width - 18, 711);
             }
         }
 
         private Control CreateTaskRow(CodexTaskInfo task, DateTime now)
         {
             Panel row = new Panel();
-            row.Size = new Size(314, 120);
-            row.Margin = new Padding(0, 0, 0, 8);
+            row.Size = new Size(334, 120);
+            row.Margin = new Padding(0, 0, 8, 8);
             row.BackColor = Color.FromArgb(39, 44, 51);
 
             Label name = MakeLabel(
                 String.IsNullOrEmpty(task.Name) ? "Codex 任务" : task.Name,
-                10, 5, 294, 21, 9.5f, FontStyle.Bold, Color.White);
+                10, 5, 314, 21, 9.5f, FontStyle.Bold, Color.White);
             name.AutoEllipsis = true;
 
             Label detail = MakeLabel(
                 String.IsNullOrEmpty(task.Detail) ? "正在执行" : task.Detail,
-                10, 26, 294, 34, 8.5f, FontStyle.Regular,
+                10, 26, 314, 34, 8.5f, FontStyle.Regular,
                 Color.FromArgb(180, 188, 199));
             detail.AutoEllipsis = true;
 
             Panel progressTrack = new Panel();
             progressTrack.Location = new Point(10, 65);
-            progressTrack.Size = new Size(294, 5);
+            progressTrack.Size = new Size(314, 5);
             progressTrack.BackColor = Color.FromArgb(67, 74, 86);
 
             Panel progressFill = new Panel();
             progressFill.Location = Point.Empty;
             progressFill.Size = new Size(
-                Math.Max(2, (int)Math.Round(294 * Math.Max(0, Math.Min(100, task.EstimatedProgressPercent)) / 100d)),
+                Math.Max(2, (int)Math.Round(314 * Math.Max(0, Math.Min(100, task.EstimatedProgressPercent)) / 100d)),
                 5);
             progressFill.BackColor = Color.FromArgb(31, 154, 112);
             progressTrack.Controls.Add(progressFill);
@@ -376,14 +345,14 @@ namespace CodexQuotaTray
                 "已执行 " + FormatDuration(elapsed) +
                 " · 估算 " + task.EstimatedProgressPercent.ToString() + "%" +
                 " · 预计还需 " + FormatDuration(task.EstimatedRemaining),
-                10, 73, 294, 18, 8f, FontStyle.Regular,
+                10, 73, 314, 18, 8f, FontStyle.Regular,
                 Color.FromArgb(145, 158, 174));
 
             TokenUsageSnapshot usage = task.TokenUsage;
             Label tokens = MakeLabel(usage == null ? "Token：等待用量记录" :
                 "会话 " + TokenFormatting.Compact(usage.Total.Total) + " · 最近请求 " +
                 TokenFormatting.Compact(usage.Last == null ? null : usage.Last.Total) + " Token",
-                10, 96, 294, 18, 8f, FontStyle.Regular, Color.FromArgb(174, 195, 216));
+                10, 96, 314, 18, 8f, FontStyle.Regular, Color.FromArgb(174, 195, 216));
             if (usage != null) _tokenTooltip.SetToolTip(tokens, usage.BuildSummary());
             row.Controls.AddRange(new Control[] { name, detail, progressTrack, timing, tokens });
             return row;
@@ -470,7 +439,7 @@ namespace CodexQuotaTray
         {
             string text = String.Empty;
             List<QuotaBucketInfo> buckets = snapshot.AdditionalBuckets.FindAll(
-                delegate(QuotaBucketInfo bucket) { return !bucket.IsReserve; });
+                delegate(QuotaBucketInfo bucket) { return !bucket.IsReserve && !bucket.IsSpark; });
             int count = Math.Min(2, buckets.Count);
             for (int index = 0; index < count; index++)
             {

@@ -16,40 +16,24 @@ namespace CodexQuotaTray
             }
 
             IDictionary<string, object> buckets = AsDictionary(GetValue(result, "rateLimitsByLimitId"));
-            IDictionary<string, object> limits = AsDictionary(GetValue(result, "rateLimits"));
+            IDictionary<string, object> legacy = AsDictionary(GetValue(result, "rateLimits"));
+            IDictionary<string, object> limits = null;
             string selectedBucketKey = null;
-            if (limits == null && buckets != null)
+            if (buckets != null)
             {
                 limits = AsDictionary(GetValue(buckets, "codex"));
-                if (limits != null)
+                if (limits != null && QuotaIdentity.IsGeneral(GetString(limits, "limitId"), GetString(limits, "limitName")))
                 {
                     selectedBucketKey = "codex";
                 }
-
-                if (limits == null)
-                {
-                    foreach (KeyValuePair<string, object> pair in buckets)
-                    {
-                        limits = AsDictionary(pair.Value);
-                        if (limits != null)
-                        {
-                            selectedBucketKey = pair.Key;
-                            break;
-                        }
-                    }
-                }
+                else limits = null;
             }
-
-            if (limits == null)
-            {
-                return null;
-            }
-
-            QuotaSnapshot snapshot = ParseSnapshot(limits, false);
-            if (snapshot == null)
-            {
-                return null;
-            }
+            if (limits == null && legacy != null && QuotaIdentity.IsGeneral(GetString(legacy, "limitId"), GetString(legacy, "limitName")))
+                limits = legacy;
+            QuotaSnapshot snapshot = ParseSnapshot(limits, false) ?? new QuotaSnapshot
+            { LimitId = "codex", PlanType = GetString(legacy, "planType") };
+            if (selectedBucketKey == "codex" && String.IsNullOrEmpty(snapshot.LimitId)) snapshot.LimitId = "codex";
+            if (String.IsNullOrEmpty(snapshot.PlanType)) snapshot.PlanType = GetString(legacy, "planType");
 
             IDictionary<string, object> resetCredits = AsDictionary(GetValue(result, "rateLimitResetCredits"));
             if (resetCredits != null)
@@ -58,6 +42,17 @@ namespace CodexQuotaTray
             }
 
             snapshot.AdditionalBuckets = ParseAdditionalBuckets(buckets, snapshot, selectedBucketKey);
+            QuotaSnapshot legacySnapshot = ParseSnapshot(legacy, false);
+            if (legacySnapshot != null && !legacySnapshot.IsGeneralQuota &&
+                !snapshot.AdditionalBuckets.Exists(bucket => bucket.LimitId == legacySnapshot.LimitId))
+                snapshot.AdditionalBuckets.Add(QuotaBucketInfo.FromSnapshot(legacySnapshot));
+            if (String.IsNullOrEmpty(snapshot.PlanType) && buckets != null)
+                foreach (KeyValuePair<string, object> pair in buckets)
+                {
+                    string plan = GetString(AsDictionary(pair.Value), "planType");
+                    if (!String.IsNullOrEmpty(plan)) { snapshot.PlanType = plan; break; }
+                }
+            if (limits == null && snapshot.AdditionalBuckets.Count == 0) return null;
 
             snapshot.FetchedAtUtc = fetchedAtUtc;
             snapshot.ObservedAtUtc = fetchedAtUtc;
@@ -133,6 +128,10 @@ namespace CodexQuotaTray
                 return null;
             }
 
+            if (!snapshot.IsGeneralQuota)
+                snapshot = new QuotaSnapshot { LimitId = "codex", PlanType = snapshot.PlanType,
+                    AdditionalBuckets = new List<QuotaBucketInfo> { QuotaBucketInfo.FromSnapshot(snapshot) } };
+
             DateTime eventTime = fallbackTimestampUtc;
             string timestamp = GetString(root, "timestamp");
             DateTime parsed;
@@ -152,6 +151,7 @@ namespace CodexQuotaTray
 
         private static QuotaSnapshot ParseSnapshot(IDictionary<string, object> limits, bool snakeCase)
         {
+            if (limits == null) return null;
             string limitIdKey = snakeCase ? "limit_id" : "limitId";
             string limitNameKey = snakeCase ? "limit_name" : "limitName";
             string planTypeKey = snakeCase ? "plan_type" : "planType";

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -14,19 +15,22 @@ namespace CodexQuotaTray
         private static readonly Color Purple = Color.FromArgb(177, 137, 249);
         private static readonly Color Amber = Color.FromArgb(245, 192, 94);
         private readonly ToolTip _tooltip = new ToolTip { AutoPopDelay = 12000 };
+        private readonly List<Rectangle> _hitAreas = new List<Rectangle>();
+        private readonly List<DailyTokenUsage> _periods = new List<DailyTokenUsage>();
         private TokenUsageSnapshot _session;
-        private DailyTokenSnapshot _daily;
+        private DailyTokenSnapshot _history;
         private int _hover = -2;
+        internal int RenderedValueCount { get; private set; }
 
         public TokenDashboardControl()
         {
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            Size = new Size(338, 314);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Size = new Size(692, 444);
             BackColor = Color.FromArgb(27, 30, 35);
         }
-
         public void UpdateSession(TokenUsageSnapshot value) { if (value != null) _session = value; _hover = -2; Invalidate(); }
-        public void UpdateDaily(DailyTokenSnapshot value) { if (value != null) _daily = value; _hover = -2; Invalidate(); }
+        public void UpdateDaily(DailyTokenSnapshot value) { if (value != null) _history = value; _hover = -2; Invalidate(); }
 
         protected override void OnPaint(PaintEventArgs args)
         {
@@ -36,63 +40,73 @@ namespace CodexQuotaTray
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             using (GraphicsPath card = Round(new RectangleF(0, 0, Width - 1, Height - 1), 12))
             using (SolidBrush fill = new SolidBrush(Color.FromArgb(33, 39, 49))) g.FillPath(fill, card);
-            DrawText(g, "Token 用量", 12, 9, 150, 20, 10, Color.White, true);
-            string scope = _daily == null ? "正在读取本机记录" :
-                (_daily.IsLoading ? "索引 " + _daily.IndexedFiles + "/" + _daily.TotalFiles : "本机 · 最近 7 天");
-            DrawText(g, scope, 145, 11, Width - 157, 18, 8, Muted, false, true);
+            DrawText(g, "Token 用量", 12, 8, 180, 21, 11, Color.White, true);
+            string scope = _history == null ? "正在读取本机记录" : (_history.IsLoading ?
+                "索引 " + _history.IndexedFiles + "/" + _history.TotalFiles :
+                (_history.IsPartial ? "本机记录 · 部分历史不完整" : "本机记录 · 数值直接显示"));
+            DrawText(g, scope, 230, 10, Width - 242, 18, 8.5f, Muted, false, true);
+            int metricWidth = (Width - 40) / 3;
+            Metric(g, "今日记录", _history == null ? (long?)null : _history.Today, 12, metricWidth, Teal);
+            Metric(g, "14 天合计", _history == null ? (long?)null : _history.Total, 20 + metricWidth, metricWidth, Blue);
+            Metric(g, "3 个月合计", _history == null ? (long?)null : _history.ThreeMonthTotal, 28 + metricWidth * 2, metricWidth, Purple);
 
-            Metric(g, "今日记录", _daily == null ? "--" : TokenFormatting.Compact(_daily.Today), 12, Teal);
-            Metric(g, "7 天合计", _daily == null ? "--" : TokenFormatting.Compact(_daily.Total), Width / 2 + 4, Blue);
-            DrawText(g, "每日使用量", 12, 84, 160, 18, 8.5f, Muted);
-            DrawText(g, _daily != null && _daily.IsPartial ? "部分记录 · 悬停查看" : "悬停查看完整数值", 159, 84, Width - 171, 18, 7.5f, Muted, false, true);
-            DrawChart(g);
+            DailyTokenSnapshot history = _history ?? DailyTokenSnapshot.Empty(DateTime.UtcNow);
+            int chartWidth = (Width - 40) / 2;
+            DrawText(g, "近 14 天 · 每日", 12, 84, chartWidth, 20, 9, Color.White, true);
+            DrawText(g, "近 3 个月 · 每周（周一至周日）", 28 + chartWidth, 84, chartWidth, 20, 9, Color.White, true);
+            _hitAreas.Clear();
+            _periods.Clear();
+            RenderedValueCount = 0;
+            DrawHistory(g, history.Days, 12, chartWidth, false);
+            DrawHistory(g, history.Weeks, 28 + chartWidth, chartWidth, true);
 
-            using (Pen line = new Pen(Color.FromArgb(54, 64, 79))) g.DrawLine(line, 12, 204, Width - 12, 204);
-            DrawText(g, "最近会话", 12, 214, 130, 19, 8.5f, Muted);
-            DrawText(g, _session == null ? "--" : TokenFormatting.Compact(_session.Total.Total), 143, 211, Width - 155, 23, 13, Color.White, true, true);
+            using (Pen line = new Pen(Color.FromArgb(54, 64, 79))) g.DrawLine(line, 12, 363, Width - 12, 363);
+            DrawText(g, "最近会话  " + (_session == null ? "--" : Number(_session.Total.Total)),
+                12, 369, Width / 2 - 12, 23, 11, Color.White, true);
+            DrawText(g, "最近请求  " + (_session == null ? "--" : Number(_session.Last == null ? null : _session.Last.Total)),
+                Width / 2, 371, Width / 2 - 12, 21, 9, Muted, false, true);
             DrawBreakdown(g);
-            string foot = _session == null ? "等待会话统计" : "最近请求 " + TokenFormatting.Compact(_session.Last == null ? null : _session.Last.Total) +
-                " · " + _session.ObservedAtUtc.ToLocalTime().ToString("HH:mm:ss");
-            DrawText(g, foot, 12, 292, Width - 24, 16, 7.5f, Muted);
+            DrawText(g, "缓存含在输入中，推理含在输出中；本机记录不等于全账户账单。",
+                12, 422, Width - 24, 17, 8, Muted);
         }
 
-        private void Metric(Graphics g, string label, string value, int x, Color accent)
+        private void Metric(Graphics g, string label, long? value, int x, int width, Color accent)
         {
-            int width = Width / 2 - 20;
-            using (GraphicsPath path = Round(new RectangleF(x, 35, width, 44), 7))
+            using (GraphicsPath path = Round(new RectangleF(x, 34, width, 44), 7))
             using (SolidBrush brush = new SolidBrush(Color.FromArgb(41, 49, 62))) g.FillPath(brush, path);
-            DrawText(g, label, x + 9, 39, width - 18, 14, 7.5f, Muted);
-            DrawText(g, value, x + 9, 52, width - 18, 25, 17, accent, true);
+            DrawText(g, label, x + 10, 37, width - 20, 14, 8, Muted);
+            DrawText(g, Number(value), x + 10, 51, width - 20, 25, 17, accent, true);
         }
 
-        private void DrawChart(Graphics g)
+        private void DrawHistory(Graphics g, IList<DailyTokenUsage> periods, int x, int width, bool weekly)
         {
-            const int top = 112, bottom = 176;
             long max = 1;
-            if (_daily != null) foreach (DailyTokenUsage day in _daily.Days) max = Math.Max(max, day.Total);
-            using (Pen grid = new Pen(Color.FromArgb(53, 63, 78)))
+            foreach (DailyTokenUsage period in periods) max = Math.Max(max, period.Total);
+            int dateWidth = weekly ? 88 : 66;
+            const int valueWidth = 82;
+            int barX = x + dateWidth;
+            int barWidth = width - dateWidth - valueWidth - 9;
+            for (int index = 0; index < periods.Count; index++)
             {
-                grid.DashStyle = DashStyle.Dot;
-                g.DrawLine(grid, 12, top, Width - 12, top);
-                g.DrawLine(grid, 12, (top + bottom) / 2, Width - 12, (top + bottom) / 2);
-                g.DrawLine(grid, 12, bottom, Width - 12, bottom);
-            }
-            for (int index = 0; index < 7; index++)
-            {
-                Rectangle cell = DayCell(index);
-                DailyTokenUsage day = _daily != null && _daily.Days.Count > index ? _daily.Days[index] : null;
-                long total = day == null ? 0 : day.Total;
-                float height = total <= 0 ? 2 : Math.Max(3, (float)(total / (double)max * (bottom - top)));
-                RectangleF bar = new RectangleF(cell.X + 8, bottom - height, cell.Width - 16, height);
-                Color color = index == 6 ? Teal : Blue;
-                if (total == 0) color = Color.FromArgb(71, 86, 105);
-                using (GraphicsPath path = Round(bar, Math.Min(4, height / 2)))
-                using (LinearGradientBrush brush = new LinearGradientBrush(bar,
-                    color, Color.FromArgb(color.R * 2 / 3, color.G * 2 / 3, color.B * 2 / 3), 90)) g.FillPath(brush, path);
-                string date = day == null ? DateTime.Now.Date.AddDays(index - 6).ToString("MM/dd") : day.Date.ToString("MM/dd");
-                DrawText(g, index == 6 ? "今天" : date, cell.X, 182, cell.Width, 17, 7.5f, index == 6 ? Teal : Muted, index == 6, false, true);
-                if (_hover == index)
-                    DrawText(g, TokenFormatting.Compact(total), cell.X - 6, 98, cell.Width + 12, 14, 7, Color.White, false, false, true);
+                DailyTokenUsage period = periods[index];
+                int y = 108 + index * 18;
+                bool current = index == periods.Count - 1;
+                Color accent = current ? Teal : (weekly ? Purple : Blue);
+                string date = weekly ? period.Date.ToString("MM/dd") + "–" + period.EndDate.ToString("MM/dd") :
+                    (current ? period.Date.ToString("MM/dd") + " 今" : period.Date.ToString("MM/dd"));
+                DrawText(g, date, x, y, dateWidth - 4, 17, 8, current ? Teal : Muted, current);
+                using (SolidBrush track = new SolidBrush(Color.FromArgb(44, 53, 66))) g.FillRectangle(track, barX, y + 5, barWidth, 8);
+                float filled = period.Total <= 0 ? 0 : Math.Max(2, (float)(period.Total / (double)max * barWidth));
+                if (filled > 0)
+                using (GraphicsPath path = Round(new RectangleF(barX, y + 5, filled, 8), Math.Min(3, filled / 2)))
+                using (LinearGradientBrush fill = new LinearGradientBrush(new RectangleF(barX, y + 5, Math.Max(1, filled), 8),
+                    accent, Color.FromArgb(accent.R * 3 / 4, accent.G * 3 / 4, accent.B * 3 / 4), 0f)) g.FillPath(fill, path);
+                // Values have their own fixed-width column; they never overlap a bar or another value.
+                DrawText(g, _history == null ? "--" : Number(period.Total), x + width - valueWidth, y,
+                    valueWidth, 17, 9, current ? Teal : Color.FromArgb(230, 237, 246), true, true);
+                RenderedValueCount++;
+                _hitAreas.Add(new Rectangle(x, y, width, 18));
+                _periods.Add(period);
             }
         }
 
@@ -106,57 +120,54 @@ namespace CodexQuotaTray
             long[] segments = { input - cached, cached, output - reasoning, reasoning };
             Color[] colors = { Teal, Blue, Purple, Amber };
             double sum = (double)input + output;
-            using (SolidBrush brush = new SolidBrush(Color.FromArgb(52, 63, 78))) g.FillRectangle(brush, 12, 241, Width - 24, 6);
+            using (SolidBrush track = new SolidBrush(Color.FromArgb(52, 63, 78))) g.FillRectangle(track, 12, 396, Width - 24, 6);
             float x = 12;
             if (sum > 0)
             for (int i = 0; i < segments.Length; i++)
             {
                 float width = (float)(segments[i] / sum * (Width - 24));
-                using (SolidBrush brush = new SolidBrush(colors[i])) g.FillRectangle(brush, x, 241, width, 6);
+                using (SolidBrush brush = new SolidBrush(colors[i])) g.FillRectangle(brush, x, 396, width, 6);
                 x += width;
             }
-            Legend(g, "输入", value == null ? null : value.Input, 12, 253, Teal);
-            Legend(g, "其中缓存", value == null ? null : value.CachedInput, Width / 2, 253, Blue);
-            Legend(g, "输出", value == null ? null : value.Output, 12, 273, Purple);
-            Legend(g, "其中推理", value == null ? null : value.ReasoningOutput, Width / 2, 273, Amber);
+            int column = (Width - 24) / 4;
+            Legend(g, "输入", value == null ? null : value.Input, 12, column, Teal);
+            Legend(g, "其中缓存", value == null ? null : value.CachedInput, 12 + column, column, Blue);
+            Legend(g, "输出", value == null ? null : value.Output, 12 + column * 2, column, Purple);
+            Legend(g, "其中推理", value == null ? null : value.ReasoningOutput, 12 + column * 3, column, Amber);
         }
-
-        private void Legend(Graphics g, string label, long? value, int x, int y, Color color)
+        private void Legend(Graphics g, string label, long? value, int x, int width, Color color)
         {
-            using (SolidBrush brush = new SolidBrush(color)) g.FillEllipse(brush, x, y + 5, 5, 5);
-            DrawText(g, label + " " + TokenFormatting.Compact(value), x + 10, y, Width / 2 - 24, 18, 8, Muted);
+            using (SolidBrush brush = new SolidBrush(color)) g.FillEllipse(brush, x, 410, 5, 5);
+            DrawText(g, label + " " + Number(value), x + 10, 404, width - 14, 18, 8.5f, Muted);
         }
-
-        private Rectangle DayCell(int index) { return new Rectangle(12 + index * (Width - 24) / 7, 103, (Width - 24) / 7, 97); }
-
         protected override void OnMouseMove(MouseEventArgs args)
         {
             base.OnMouseMove(args);
-            int next = args.Y >= 204 ? -3 : -1;
-            for (int i = 0; i < 7; i++) if (DayCell(i).Contains(args.Location)) next = i;
+            int next = args.Y >= 363 ? -3 : -1;
+            for (int i = 0; i < _hitAreas.Count; i++) if (_hitAreas[i].Contains(args.Location)) next = i;
             if (next == _hover) return;
             _hover = next;
-            string detail = "每日：本机日志记录，不是账户账单；分叉重复事件已去重。\r\n会话：缓存包含在输入中，推理包含在输出中。";
-            if (next >= 0 && _daily != null && _daily.Days.Count > next)
+            string detail = _history == null ? "等待本机记录" : _history.BuildSummary();
+            if (next >= 0 && _history != null)
             {
-                DailyTokenUsage day = _daily.Days[next];
-                detail = day.Date.ToString("yyyy-MM-dd") + "\r\nToken " + TokenFormatting.Exact(day.Total) +
-                    "\r\n输入 " + TokenFormatting.Exact((day.MissingFields & 1) == 0 ? (long?)day.Input : null) +
-                    "（含缓存 " + TokenFormatting.Exact((day.MissingFields & 2) == 0 ? (long?)day.CachedInput : null) + "）" +
-                    "\r\n输出 " + TokenFormatting.Exact((day.MissingFields & 4) == 0 ? (long?)day.Output : null) +
-                    "（含推理 " + TokenFormatting.Exact((day.MissingFields & 8) == 0 ? (long?)day.ReasoningOutput : null) + "）" +
-                    (_daily.IsLoading ? "\r\n正在索引，数值尚未完整。" : "") +
-                    (_daily.IsPartial ? "\r\n部分历史记录不可用，显示已识别用量。" : "");
+                DailyTokenUsage period = _periods[next];
+                detail = period.Date.ToString("yyyy-MM-dd") + "～" + period.EndDate.ToString("yyyy-MM-dd") +
+                    "\r\nToken " + TokenFormatting.Exact(period.Total) +
+                    "\r\n输入 " + TokenFormatting.Exact((period.MissingFields & 1) == 0 ? (long?)period.Input : null) +
+                    "（缓存 " + TokenFormatting.Exact((period.MissingFields & 2) == 0 ? (long?)period.CachedInput : null) + "）" +
+                    "\r\n输出 " + TokenFormatting.Exact((period.MissingFields & 4) == 0 ? (long?)period.Output : null) +
+                    "（推理 " + TokenFormatting.Exact((period.MissingFields & 8) == 0 ? (long?)period.ReasoningOutput : null) + "）";
             }
-            else if (args.Y >= 204 && _session != null) detail = _session.BuildSummary();
-            else if (_daily != null) detail = _daily.BuildSummary();
+            else if (next == -3 && _session != null) detail = _session.BuildSummary();
             _tooltip.SetToolTip(this, detail);
-            Invalidate();
         }
-
-        protected override void OnMouseLeave(EventArgs args) { base.OnMouseLeave(args); _hover = -2; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs args) { base.OnMouseLeave(args); _hover = -2; }
         protected override void Dispose(bool disposing) { if (disposing) _tooltip.Dispose(); base.Dispose(disposing); }
-
+        private static string Number(long? value)
+        {
+            string text = TokenFormatting.Compact(value);
+            return text.Length <= 11 || !value.HasValue ? text : value.Value.ToString("0.00E+0", System.Globalization.CultureInfo.InvariantCulture);
+        }
         private static GraphicsPath Round(RectangleF bounds, float radius)
         {
             GraphicsPath path = new GraphicsPath();
@@ -168,15 +179,13 @@ namespace CodexQuotaTray
             path.CloseFigure();
             return path;
         }
-
         private static void DrawText(Graphics g, string text, float x, float y, float width, float height,
-            float size, Color color, bool bold = false, bool right = false, bool center = false)
+            float size, Color color, bool bold = false, bool right = false)
         {
             using (Font font = new Font("Microsoft YaHei UI", size, bold ? FontStyle.Bold : FontStyle.Regular))
             using (SolidBrush brush = new SolidBrush(color))
-            using (StringFormat format = new StringFormat { Alignment = right ? StringAlignment.Far :
-                (center ? StringAlignment.Center : StringAlignment.Near), LineAlignment = StringAlignment.Center,
-                FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+            using (StringFormat format = new StringFormat { Alignment = right ? StringAlignment.Far : StringAlignment.Near,
+                LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
                 g.DrawString(text, font, brush, new RectangleF(x, y, width, height), format);
         }
     }

@@ -31,25 +31,14 @@ namespace CodexQuotaTray
         public QuotaDisplayValue FiveHour { get; private set; }
         public QuotaDisplayValue Week { get; private set; }
         public QuotaDisplayValue Reserve { get; private set; }
+        public QuotaDisplayValue SparkFiveHour { get; private set; }
+        public QuotaDisplayValue SparkWeek { get; private set; }
         private QuotaDisplayValue _other;
         private string _planType;
         private string _rotationKey;
         private DateTime _rotationStartedUtc;
 
         public string PlanType { get { return _planType; } }
-        public bool WeeklyOnlyPlan
-        {
-            get
-            {
-                switch ((_planType ?? String.Empty).ToLowerInvariant())
-                {
-                    case "pro": case "team": case "business": case "enterprise":
-                    case "self_serve_business_usage_based": case "enterprise_cbp_usage_based":
-                        return true;
-                    default: return false;
-                }
-            }
-        }
 
         public void Update(QuotaSnapshot snapshot)
         {
@@ -58,12 +47,16 @@ namespace CodexQuotaTray
                 !String.Equals(_planType, snapshot.PlanType, StringComparison.OrdinalIgnoreCase))
             {
                 FiveHour = Week = Reserve = _other = null;
+                SparkFiveHour = SparkWeek = null;
                 _rotationKey = null;
             }
             if (!String.IsNullOrEmpty(snapshot.PlanType)) _planType = snapshot.PlanType;
 
             FiveHour = UpdateWindow(FiveHour, "5h", snapshot.FiveHourWindow, snapshot);
             Week = UpdateWindow(Week, "1w", snapshot.OneWeekWindow, snapshot);
+            QuotaBucketInfo spark = snapshot.SparkBucket;
+            SparkFiveHour = UpdateWindow(SparkFiveHour, "Spark 5h", spark == null ? null : spark.FindWindow(300), snapshot);
+            SparkWeek = UpdateWindow(SparkWeek, "Spark 1w", spark == null ? null : spark.FindWindow(10080), snapshot);
             QuotaBucketInfo reserve = snapshot.ReserveBucket;
             if (reserve != null && (reserve.DisplayRemainingPercent.HasValue || reserve.IsUnlimited))
             {
